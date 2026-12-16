@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Web.Script.Serialization;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -15,7 +17,7 @@ using Microsoft.Web.WebView2.Wpf;
 namespace CMP90HXToolbox
 {
     /// <summary>
-    /// HX Studio 6.x 的 WebView2 宿主窗口。
+    /// HX Studio 7.x 的 WebView2 宿主窗口。
     ///
     /// 设计约束（对应迁移方案 V2.2 第 4 章）：
     /// 1. 无边框 + WindowChrome，靠 app-region: drag 实现标题栏拖动；
@@ -24,8 +26,7 @@ namespace CMP90HXToolbox
     /// 4. 外部导航一律拦截，交由系统浏览器打开；
     /// 5. 桥接只走 WebMessage（JSON 文本），不注入 HostObject。
     ///
-    /// 当前阶段（P3 冒烟）：只接通窗口控制与渲染，业务数据推送留到 P4。
-    /// 因此页面会在 800ms 后被自身的 MOCK 看门狗接管，显示演示数据。
+    /// 无宿主响应时显示连接提示，不生成演示设备。
     /// </summary>
     internal sealed class WebShellWindow : Window
     {
@@ -57,9 +58,9 @@ namespace CMP90HXToolbox
             if (action == null) return 0;
             // factory.reset 和 unlock.install/rollback 同组：都会改 BCD/ESP，
             // 两边并发执行等于两串 bcdedit 交错，可以把 BCD 写坏。
-            if (action == "unlock.install" || action == "unlock.rollback" || action == "factory.reset") return 1;
+            if (action == "power.disable" || action == "unlock.install" || action == "unlock.rollback" || action == "factory.reset" || action == "spoof.apply" || action == "spoof.restore" || action == "snapshot.restore") return 1;
             if (action == "dlss.deploy" || action == "dlss.remove" || action == "dlss.checkUpdate") return 2;
-            if (action == "update.download" || action == "update.apply") return 3;
+            if (action == "update.download" || action == "update.apply" || action == "update.check" || action == "settings.save") return 3;
             return 0;
         }
 
@@ -157,6 +158,9 @@ namespace CMP90HXToolbox
             _webView.VerticalAlignment = VerticalAlignment.Stretch;
             Content = _webView;
 
+            AppSettings.Load();
+            _theme = AppSettings.Theme == "dark" ? "dark" : "light";
+            StateChanged += delegate { NotifyActivity(); };
             Loaded += OnWindowLoaded;
             Closed += OnWindowClosed;
         }
@@ -171,30 +175,19 @@ namespace CMP90HXToolbox
             {
                 LogCrash("WebShell 启动失败", ex);
                 ModernMessageBox.Show(
-                    "新界面启动失败，将返回旧界面。\n\n原因：" + ex.Message +
+                    "界面启动失败，请检查 WebView2 运行时。\n\n原因：" + ex.Message +
                     "\n\n如需排查，请查看日志目录下的 crash.log。",
-                    "HX Studio 6.x", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    "HX Studio 7.x", MessageBoxButton.OK, MessageBoxImage.Warning);
                 try { Close(); } catch { }
             }
         }
 
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            _closed=true;
             try
             {
                 if (_sensorTimer != null) _sensorTimer.Stop();
-            }
-            catch { }
-            // 6.2.1：动态节能已暂停，退出时不再恢复后台计划任务。
-            // 原来这里会 /enable + /run 把守护进程拉起来，等于用户关掉程序后
-            // 降频仍在继续——那正是「风扇不转」最难排查的一环。
-            try
-            {
-                if (NativeCore.IsPowerSaverTaskInstalled())
-                {
-                    NativeCore.SuspendPowerSaverTask(LogPower);
-                    LogPower("动态节能已暂停：退出时不再恢复后台省电任务", false);
-                }
             }
             catch { }
             try
@@ -221,10 +214,32 @@ namespace CMP90HXToolbox
             {
                 IntPtr hwnd = new WindowInteropHelper(this).Handle;
                 if (hwnd == IntPtr.Zero) return;
+                HwndSource.FromHwnd(hwnd).AddHook(TrackWindowMove);
                 int pref = DwmwcpRound;
                 DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref pref, sizeof(int));
             }
             catch { }
+        }
+
+        private volatile bool _closed;
+        private volatile bool _moving;
+        private int _aboutBusy;
+        private IntPtr TrackWindowMove(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if ((msg==0x0219 && wParam.ToInt64()==7) || (msg==0x0218 && wParam.ToInt64()==18)) _refreshNeeded=true;
+            // WM_ENTERSIZEMOVE / WM_EXITSIZEMOVE，仅在系统移动循环的两个边界通知页面。
+            if (msg == 0x0231 || msg == 0x0232) {
+                _moving = msg == 0x0231;
+                NotifyActivity();
+            }
+            return IntPtr.Zero;
+        }
+        private void NotifyActivity()
+        {
+            if (!_handshakeSent) return;
+            bool minimized = WindowState == WindowState.Minimized;
+            if (_sensorTimer != null) _sensorTimer.Interval = TimeSpan.FromMilliseconds(minimized ? 15000 : 1500);
+            PostToPage(StudioInfo.Event("window.activity",new { moving=_moving, minimized=minimized }));
         }
 
         private async Task StartAsync()
@@ -264,8 +279,7 @@ namespace CMP90HXToolbox
             core.NewWindowRequested += OnNewWindowRequested;
             core.ProcessFailed += OnProcessFailed;
 
-            // 握手必须在页面启动后 800ms 内到达一次，否则页面判定「无宿主」转 MOCK 模式，
-            // 之后所有命令都不再发往宿主（窗口三键会因此完全失灵）。
+            // 在 DOM 就绪后同步主题和版本，加载完成事件用于补发和启动采样。
             core.DOMContentLoaded += OnDomContentLoaded;
             core.NavigationCompleted += OnNavigationCompleted;
 
@@ -419,15 +433,6 @@ namespace CMP90HXToolbox
             }
             PushHandshake();
 
-            // SystemDetector.DetectAll 会走 WMI，比较慢，放后台线程，避免卡界面
-            Task.Run(new Action(delegate
-            {
-                string[] events;
-                try { events = HardwareBridge.AllInitialEvents(); }
-                catch (Exception ex) { LogCrash("构建首屏状态失败", ex); return; }
-                for (int i = 0; i < events.Length; i++) PostToPage(events[i]);
-            }));
-
             StartSensorTimer();
         }
 
@@ -439,42 +444,20 @@ namespace CMP90HXToolbox
             PostToPage(HardwareBridge.VersionEvt());
             LogInfo("已发送握手事件 theme.apply / app.version");
 
-            // 动态节能已暂停（6.2.1）：这里**不再**恢复上次档位。
-            // 以前每次启动都会重新 Apply 上次的预设，把频率与功耗墙锁回节能值；
-            // 用户关掉程序后这些锁仍留在驱动里，表现就是「风扇不转、频率上不去」。
-            // 现在改成一次性清理：解除残留限制、移除计划任务、把存档档位复位。
-            Task.Run(new Action(delegate
-            {
-                try
-                {
-                    NativeCore.SuspendPowerSaverTask(LogPower);
-                    AppSettings.Load();
-                    string saved = AppSettings.Preset;
-                    bool needHeal = !string.IsNullOrEmpty(saved) && saved != "none";
+            // 启动只加载状态。旧守护清理由用户在动态节能页明确触发。
+        }
 
-                    if (needHeal)
-                    {
-                        LogPower("动态节能已暂停：清理上次档位 " + saved + " 留下的频率/功耗锁", true);
-                    }
-
-                    // 存档里没有档位也要清一次：旧版本可能已经把锁写进驱动，
-                    // 而存档在别处被清空（或用户手工删过 settings.ini）。
-                    if (needHeal || NativeCore.IsPowerSaverTaskInstalled())
-                    {
-                        try { PowerPresets.StopAll(LogPower); }
-                        catch (Exception exStop) { LogCrash("清理省电残留失败", exStop); }
-                    }
-
-                    if (needHeal)
-                    {
-                        AppSettings.SetPreset("none", AppSettings.IdleSeconds);
-                        LogPower("已把存档档位复位为「关闭」，后续启动不会再自动降频", false);
-                    }
-
-                    PostToPage(HardwareBridge.PowerStateEvt());
-                }
-                catch (Exception ex) { LogCrash("启动清理省电残留失败", ex); }
-            }));
+        private int _sampling;
+        private readonly object _scanGate=new object();
+        private volatile bool _started;
+        private volatile bool _refreshNeeded;
+        private void RefreshDevices(string key,bool initial)
+        {
+            lock(_scanGate) {
+                Devices.Refresh(key);
+                foreach(string evt in HardwareBridge.AllInitialEvents(initial)) PostToPage(evt);
+                _started=true;
+            }
         }
 
         private void StartSensorTimer()
@@ -485,13 +468,15 @@ namespace CMP90HXToolbox
                 _sensorTimer.Interval = TimeSpan.FromMilliseconds(1500);
                 _sensorTimer.Tick += delegate
                 {
-                    Task.Run(new Action(delegate
-                    {
-                        string json;
-                        try { json = HardwareBridge.SensorsTickEvt(); }
-                        catch { return; }
-                        PostToPage(json);
-                    }));
+                    if (_moving || !_started || System.Threading.Interlocked.Exchange(ref _sampling,1)!=0) return;
+                    if(WindowState!=WindowState.Minimized) BoardTemperatures.Poll(PostToPage);
+                    Task.Run(delegate {
+                        try {
+                            if(_refreshNeeded) { _refreshNeeded=false; RefreshDevices(null,false); }
+                            else lock(_scanGate) { PostToPage(HardwareBridge.SensorsTickEvt()); }
+                        } catch (Exception ex) { _refreshNeeded=true; LogCrash("硬件采集失败",ex); }
+                        finally { System.Threading.Interlocked.Exchange(ref _sampling,0); }
+                    });
                 };
             }
             _sensorTimer.Start();
@@ -499,7 +484,7 @@ namespace CMP90HXToolbox
 
         private void PostToPage(string json)
         {
-            if (string.IsNullOrEmpty(json)) return;
+            if (_closed || Dispatcher.HasShutdownStarted || string.IsNullOrEmpty(json)) return;
             try
             {
                 if (Dispatcher.CheckAccess()) DoPost(json);
@@ -513,6 +498,7 @@ namespace CMP90HXToolbox
 
         private void DoPost(string json)
         {
+            if(_closed) return;
             try
             {
                 if (_webView != null && _webView.CoreWebView2 != null)
@@ -536,12 +522,39 @@ namespace CMP90HXToolbox
                 string json = e.WebMessageAsJson;
                 if (string.IsNullOrEmpty(json)) return;
 
-                action = ExtractJsonString(json, "action");
-                id = ExtractJsonString(json, "id");
-                if (string.IsNullOrEmpty(action)) return;
+                var command=new JavaScriptSerializer {MaxJsonLength=65536,RecursionLimit=8}
+                    .Deserialize<Dictionary<string,object>>(json);
+                if(Field(command,"kind")!="cmd") return;
+                action=Field(command,"action");
+                id=Field(command,"id");
+                if(!System.Text.RegularExpressions.Regex.IsMatch(id??"", @"^c-[0-9]{1,15}$") ||
+                   !System.Text.RegularExpressions.Regex.IsMatch(action??"", @"^[a-zA-Z0-9.]{1,64}$")) return;
+                object raw;
+                var payload=command.TryGetValue("payload",out raw)?raw as Dictionary<string,object>:null;
 
-                // P3 阶段只处理窗口控制；业务 action 留到 P4 的 ActionRouter
-                if (action == "window.min")
+                if (StudioInfo.Preview && !PreviewAction(action)) {
+                    ReplyFail(id,action,"FEATURE_DISABLED","预览版只提供界面与监控，不执行系统写入或启动外部工具。");
+                    return;
+                }
+                if (action == "about.open")
+                {
+                    StudioInfo.Open(Field(payload, "key"));
+                }
+                else if (action == "about.load")
+                {
+                    if (System.Threading.Interlocked.Exchange(ref _aboutBusy,1) != 0) { ReplyOk(id,action); return; }
+                    string rid = id;
+                    Task.Run(delegate {
+                        try {
+                            PostToPage(StudioInfo.About());
+                            PostToPage(StudioInfo.Refresh());
+                            ReplyOk(rid,action);
+                        } catch (Exception ex) { ReplyFail(rid,action,"NETWORK",ex.Message); }
+                        finally { System.Threading.Interlocked.Exchange(ref _aboutBusy,0); }
+                    });
+                    return;
+                }
+                else if (action == "window.min")
                 {
                     WindowState = WindowState.Minimized;
                 }
@@ -553,103 +566,38 @@ namespace CMP90HXToolbox
                 {
                     Close();
                 }
-                else if (action == "device.refresh" || action == "app.init")
+                else if (action == "device.refresh" || action == "app.init" || action == "device.select")
                 {
-                    // 页面主动要数据：重新采集并推一次快照
-                    Task.Run(new Action(delegate
-                    {
-                        string[] events;
-                        try { events = HardwareBridge.AllInitialEvents(); }
-                        catch { return; }
-                        for (int i = 0; i < events.Length; i++) PostToPage(events[i]);
-                    }));
+                    string rid=id,key=action=="device.select"?Field(payload,"deviceKey"):null;
+                    Task.Run(delegate {
+                        try { RefreshDevices(key,action=="app.init"); ReplyOk(rid,action); }
+                        catch (Exception ex) { LogCrash("设备枚举失败",ex); ReplyFail(rid,action,"INTERNAL",ex.Message); }
+                    });
+                    return;
                 }
                 else if (action == "app.ready")
                 {
-                    // 首帧就绪信号，仅记录
+                    if(!StudioInfo.Preview && _started) UpdateInstaller.ConfirmStartup();
                 }
-                else if (action == "spoof.apply")
+                else if (action == "spoof.apply" || action == "spoof.restore")
                 {
-                    string targetName = ExtractPayloadString(json, "targetName");
-                    // 型号只能来自内置目录：这一串会被写进注册表 DriverDesc，
-                    // 任意字符串等于把别人的驱动描述改乱，且无从校验。
-                    // （proxyName 在 NativeCore 里已有 IsKnownProxyName 兜底，型号之前没有。）
-                    bool modelKnown = false;
-                    try
-                    {
-                        System.Collections.Generic.List<SpoofCatalog.Group> groups = SpoofCatalog.All();
-                        for (int gi = 0; gi < groups.Count; gi++)
-                        {
-                            string[] ms = groups[gi].Models;
-                            for (int mi = 0; mi < ms.Length; mi++)
-                            {
-                                if (string.Equals(ms[mi], targetName, StringComparison.OrdinalIgnoreCase))
-                                {
-                                    modelKnown = true; break;
-                                }
-                            }
-                            if (modelKnown) break;
-                        }
+                    string rid=id,key=Field(payload,"deviceKey");
+                    string target=action=="spoof.apply"?Field(payload,"targetName"):null;
+                    if (String.IsNullOrEmpty(key) || (action=="spoof.apply" && String.IsNullOrWhiteSpace(target))) {
+                        ReplyFail(id,action,"VALIDATION_FAILED","请选择目标显卡和型号");return;
                     }
-                    catch { }
-                    if (!modelKnown)
-                    {
-                        ReplyFail(id, action, "VALIDATION_FAILED",
-                                  "目标型号不在内置目录中，已拒绝执行：" + (targetName ?? "（空）"));
-                        return;
-                    }
-                    if (string.IsNullOrEmpty(targetName)) targetName = "NVIDIA GeForce RTX 3080";
-                    string rid = id;
-                    string tgt = targetName;
-                    LogInfo("应用伪装 → " + tgt);
-                    Task.Run(new Action(delegate
-                    {
-                        bool ok = false;
-                        try { ok = NativeCore.ApplyGpuRenameAsync(tgt, LogPower).Result; }
-                        catch (Exception ex) { LogCrash("应用伪装失败", ex); }
-
-                        if (ok)
-                        {
-                            LogInfo("伪装完成，回读注册表…");
-                            ReplyOk(rid, action);
-                        }
-                        else
-                        {
-                            ReplyFail(rid, action, "DRIVER_REJECT", "伪装失败，详情见日志（旧版备份位于 ProgramData\\CMP90HX_Toolbox）");
-                        }
-                        // 名称变了，重新推一遍状态让界面同步
-                        PostToPage(HardwareBridge.SpoofStateEvt());
-                        PostToPage(HardwareBridge.DeviceSnapshotEvt());
-                        // 伪装后必须重推显卡列表：列表里的 isSpoofed 是构建时的快照，
-                        // 不重推界面就一直显示「伪装:否」，用户会以为没生效。
-                        PostToPage(HardwareBridge.GpuListEvt());
-                    }));
-                    return;
-                }
-                else if (action == "spoof.restore")
-                {
-                    string rid = id;
-                    LogInfo("还原型号名…");
-                    Task.Run(new Action(delegate
-                    {
-                        bool ok = false;
-                        try { ok = NativeCore.RestoreGpuTo90hxAsync(LogPower).Result; }
-                        catch (Exception ex) { LogCrash("还原型号名失败", ex); }
-
-                        if (ok) ReplyOk(rid, action);
-                        else ReplyFail(rid, action, "DRIVER_REJECT", "还原失败，详情见日志");
-
-                        PostToPage(HardwareBridge.SpoofStateEvt());
-                        PostToPage(HardwareBridge.DeviceSnapshotEvt());
-                        // 还原出厂名后必须重推显卡列表：列表里的 isSpoofed
-                        // 是构建时快照，不重推会一直显示「伪装:是」。
-                        PostToPage(HardwareBridge.GpuListEvt());
-                    }));
+                    if (!TryEnterGroup(action,id)) { ReplyFail(id,action,"BUSY",BusyMessage(action)); return; }
+                    Task.Run(delegate {
+                        try {
+                            lock(_scanGate) { Devices.Rename(key,target,LogPower); RefreshDevices(null,false); }
+                            ReplyDataJson(rid,action,StudioInfo.Json(new {message="显示名已回读确认"}));
+                        } catch(Exception ex) { ReplyFail(rid,action,"DRIVER_REJECT",ex.Message); }
+                    });
                     return;
                 }
                 else if (action == "theme.set")
                 {
-                    string t = ExtractPayloadString(json, "theme");
+                    string t = Field(payload, "theme");
                     _theme = (t == "dark") ? "dark" : "light";
                     AppSettings.Load();
                     AppSettings.SetTheme(_theme);
@@ -671,20 +619,22 @@ namespace CMP90HXToolbox
                 }
                 else if (action == "power.disable")
                 {
-                    string rid = id;
-                    Task.Run(new Action(delegate
-                    {
-                        PowerPresets.StopAll(LogPower);
-                        ReplyOk(rid, action);
-                        PostToPage(HardwareBridge.PowerStateEvt());
-                    }));
+                    if(!TryEnterGroup(action,id)) { ReplyFail(id,action,"BUSY",BusyMessage(action)); return; }
+                    string rid=id;
+                    Task.Run(delegate {
+                        try {
+                            PowerPresets.StopAll(LogPower);
+                            PostToPage(HardwareBridge.PowerStateEvt());
+                            ReplyDataJson(rid,action,StudioInfo.Json(new {message="旧守护已关闭，若仍有限频请重启系统"}));
+                        } catch(Exception ex) { ReplyFail(rid,action,"INTERNAL",ex.Message); }
+                    });
                     return;
                 }
                 else if (action == "logs.query")
                 {
-                    int limit = ExtractPayloadNumber(json, "limit");
-                    int offset = ExtractPayloadNumber(json, "offset");
-                    string level = ExtractPayloadString(json, "level");
+                    int limit = NumberField(payload, "limit");
+                    int offset = NumberField(payload, "offset");
+                    string level = Field(payload, "level");
                     if (limit <= 0) limit = 200;
                     if (offset < 0) offset = 0;
                     string rid = id;
@@ -795,7 +745,7 @@ namespace CMP90HXToolbox
                 }
                 else if (action == "snapshot.create")
                 {
-                    string label = ExtractPayloadString(json, "label");
+                    string label = Field(payload, "label");
                     string rid = id;
                     Task.Run(new Action(delegate
                     {
@@ -813,7 +763,7 @@ namespace CMP90HXToolbox
                 }
                 else if (action == "snapshot.delete")
                 {
-                    string snapId = ExtractPayloadString(json, "snapshotId");
+                    string snapId = Field(payload, "snapshotId");
                     if (!Diagnostics.DeleteSnapshot(snapId))
                     {
                         ReplyFail(id, action, "FILE_LOCKED", "快照不存在或无法删除");
@@ -824,7 +774,8 @@ namespace CMP90HXToolbox
                 }
                 else if (action == "snapshot.restore")
                 {
-                    string snapId = JsonUnescape(ExtractPayloadString(json, "snapshotId"));
+                    if (!TryEnterGroup(action,id)) { ReplyFail(id,action,"BUSY",BusyMessage(action)); return; }
+                    string snapId = Field(payload, "snapshotId");
                     if (string.IsNullOrEmpty(snapId))
                     {
                         ReplyFail(id, action, "VALIDATION_FAILED", "缺少 snapshotId");
@@ -848,6 +799,7 @@ namespace CMP90HXToolbox
                         }
 
                         LogInfo(r.Message);
+                        Devices.Refresh(null);
                         // 驱动类描述变了：型号名/显卡列表必须重推，否则界面还显示旧名字
                         PostToPage(HardwareBridge.SpoofStateEvt());
                         PostToPage(HardwareBridge.DeviceSnapshotEvt());
@@ -858,100 +810,31 @@ namespace CMP90HXToolbox
                 }
                 else if (action == "settings.save")
                 {
-                    AppSettings.Load();
-                    // 关键：只更新本次真正提交的字段。
-                    // 之前 null 一律当空串写回，而前端只提交下载源，
-                    // 于是每次保存都会把已配置的「更新清单地址」清空，
-                    // 导致 update.download 永远报「未配置更新源」。
-                    string proxy = ExtractPayloadString(json, "downloadProxy");
-                    string upd = ExtractPayloadString(json, "updateManifestUrl");
-
-                    if (proxy != null)
-                    {
-                        proxy = proxy.Trim();
-                        if (proxy.Length > 0 && !proxy.StartsWith("http", StringComparison.OrdinalIgnoreCase))
-                        {
-                            ReplyFail(id, action, "INTERNAL", "加速前缀必须以 http(s):// 开头");
-                            return;
-                        }
-                        AppSettings.DownloadProxy = proxy;
-                    }
-                    if (upd != null)
-                    {
-                        upd = upd.Trim();
-                        // 现在允许留空（= 官方仓库）与裸 owner/repo，只有既不是
-                        // GitHub 仓库、又不是 http(s) 地址时才拒绝。
-                        string ow, rp;
-                        if (upd.Length > 0 &&
-                            !upd.StartsWith("http", StringComparison.OrdinalIgnoreCase) &&
-                            !UpdateChecker.TryParseGitHubRepo(upd, out ow, out rp))
-                        {
-                            ReplyFail(id, action, "INTERNAL", "更新源需为 GitHub 仓库（owner/repo）或 http(s) 地址");
-                            return;
-                        }
-                        AppSettings.UpdateManifestUrl = upd;
-                    }
-                    if (!AppSettings.Save())
-                    {
-                        ReplyFail(id, action, "INTERNAL", "设置写入失败：" + AppSettings.LastError);
-                        return;
-                    }
-                    string pdesc;
-                    DlssPack.ResolveProxy(out pdesc);
-                    LogInfo("设置已保存: 前缀=" + (string.IsNullOrEmpty(AppSettings.DownloadProxy) ? "自动" : AppSettings.DownloadProxy) +
-                            " / 更新源=" + (string.IsNullOrEmpty(AppSettings.UpdateManifestUrl)
-                                ? "官方仓库 " + AppSettings.DefaultUpdateRepo
-                                : AppSettings.UpdateManifestUrl) +
-                            " / 代理=" + pdesc);
+                    if (!TryEnterGroup(action,id)) { ReplyFail(id,action,"BUSY",BusyMessage(action));return; }
+                    string source=Field(payload,"updateSource");
+                    if(!ReleaseFeed.IsSource(source)) { ReplyFail(id,action,"VALIDATION_FAILED","请选择有效的下载平台");return; }
+                    string old=AppSettings.UpdateSource;
+                    AppSettings.UpdateSource=source;
+                    if(!AppSettings.Save()) { AppSettings.UpdateSource=old;ReplyFail(id,action,"INTERNAL",AppSettings.LastError);return; }
                     PostToPage(HardwareBridge.SettingsStateEvt());
+                    ReplyDataJson(id,action,StudioInfo.Json(new {message="已保存下载平台"})); return;
+                }
+                else if (action == "update.cancel")
+                {
+                    UpdateInstaller.Cancel();
                 }
                 else if (action == "update.check")
                 {
-                    string cur = HardwareBridge.CurrentVersion();
-                    AppSettings.Reload();   // 强制重读，避免运行时改了配置却读到旧缓存
-                    // 留空 = 官方仓库：不再回「未配置」，开箱就能查
-                    string url = AppSettings.EffectiveUpdateSource;
-                    string shown = string.IsNullOrEmpty((AppSettings.UpdateManifestUrl ?? "").Trim())
-                        ? AppSettings.DefaultUpdateRepo
-                        : AppSettings.UpdateManifestUrl.Trim();
-                    string rid = id;
-                    Task.Run(new Action(delegate
-                    {
-                        UpdateChecker.ReleaseInfo info = UpdateChecker.Fetch(url, LogPower);
-                        if (info == null || string.IsNullOrEmpty(info.Version))
-                        {
-                            string why = UpdateChecker.LastError;
-                            if (string.IsNullOrEmpty(why)) why = "无法获取更新信息";
-                            ReplyFail(rid, action, "NETWORK", why);
-                            return;
+                    if (!TryEnterGroup(action,id)) { ReplyFail(id,action,"BUSY",BusyMessage(action));return; }
+                    string rid=id;
+                    Task.Run(delegate {
+                        try { ReleaseFeed.Check(LogPower); PostToPage(ReleaseFeed.State()); ReplyOk(rid,action); }
+                        catch(Exception ex) {
+                            PostToPage(ReleaseFeed.State());
+                            ReplyFail(rid,action,ex is InvalidDataException || ex is FormatException ||
+                                ex is ArgumentException ? "VALIDATION_FAILED":"NETWORK",ex.Message);
                         }
-
-                        string latest = info.Version;
-                        bool hasNew = UpdateChecker.IsNewer(latest, cur);
-                        LogInfo("更新检查: 当前 v" + cur + " / 最新 v" + latest +
-                                "（源 " + info.Source + ": " + shown + "）" +
-                                (hasNew ? "（有更新）" : "（已最新）"));
-
-                        // 事件里带上 Release 说明，更新页的「更新说明」才有内容
-                        bool verified = false;
-                        try { verified = UpdateInstaller.HasVerifiedPackage; } catch { }
-                        PostToPage("{\"kind\":\"evt\",\"action\":\"update.state\",\"payload\":{" +
-                                   "\"currentVersion\":" + HardwareBridge.Quote(cur) +
-                                   ",\"latestVersion\":" + HardwareBridge.Quote(latest) +
-                                   ",\"hasUpdate\":" + (hasNew ? "true" : "false") +
-                                   ",\"verified\":" + (verified ? "true" : "false") +
-                                   ",\"assetName\":" + HardwareBridge.Quote(UpdateInstaller.VerifiedPackageName) +
-                                   ",\"releaseNotes\":" + HardwareBridge.Quote(info.Notes ?? "") + "}}");
-
-                        ReplyDataJson(rid, action, "{\"currentVersion\":" + HardwareBridge.Quote(cur) +
-                            ",\"latestVersion\":" + HardwareBridge.Quote(latest) +
-                            ",\"hasUpdate\":" + (hasNew ? "true" : "false") +
-                            ",\"configured\":true" +
-                            ",\"source\":" + HardwareBridge.Quote(info.Source) +
-                            ",\"sourceUrl\":" + HardwareBridge.Quote(shown) +
-                            ",\"releaseNotes\":" + HardwareBridge.Quote(info.Notes ?? "") +
-                            ",\"message\":" + HardwareBridge.Quote("更新源: " + shown) + "}");
-                    }));
+                    });
                     return;
                 }
                 else if (action == "update.download")
@@ -991,23 +874,14 @@ namespace CMP90HXToolbox
 
                         if (r == null || !r.Ok)
                         {
+                            PostToPage(ReleaseFeed.State());
                             LogInfo("更新包下载失败: " + (r == null ? "未返回结果" : r.Message));
                             ReplyFail(rid, action, r == null ? "INTERNAL" : r.Code,
                                       r == null ? "下载更新包未返回结果" : r.Message);
                             return;
                         }
 
-                        // 应用按钮受前端 verified 严格门禁：不推这条 evt，按钮会一直是灰的
-                        string cur = HardwareBridge.CurrentVersion();
-                        PostToPage("{\"kind\":\"evt\",\"action\":\"update.state\",\"payload\":{" +
-                                   "\"currentVersion\":" + HardwareBridge.Quote(cur) +
-                                   ",\"latestVersion\":" + HardwareBridge.Quote(r.Version) +
-                                   ",\"hasUpdate\":" + (UpdateChecker.IsNewer(r.Version, cur) ? "true" : "false") +
-                                   ",\"verified\":true" +
-                                   ",\"unverified\":" + (UpdateInstaller.PendingUnverified ? "true" : "false") +
-                                   ",\"assetName\":" + HardwareBridge.Quote(r.AssetName) +
-                                   ",\"sha256\":" + HardwareBridge.Quote(r.Sha256) +
-                                   ",\"releaseNotes\":\"\"}}");
+                        PostToPage(ReleaseFeed.State());
                         ReplyDataJson(rid, action, "{\"version\":" + HardwareBridge.Quote(r.Version) +
                                       ",\"package\":" + HardwareBridge.Quote(r.PackagePath) +
                                       ",\"sha256\":" + HardwareBridge.Quote(r.Sha256) + "}");
@@ -1038,6 +912,7 @@ namespace CMP90HXToolbox
 
                         if (r == null || !r.Ok)
                         {
+                            PostToPage(ReleaseFeed.State());
                             LogInfo("应用更新失败: " + (r == null ? "未返回结果" : r.Message));
                             ReplyFail(rid, action, r == null ? "INTERNAL" : r.Code,
                                       r == null ? "应用更新未返回结果" : r.Message);
@@ -1063,27 +938,25 @@ namespace CMP90HXToolbox
                 }
                 else if (action == "unlock.install")
                 {
+                    if(!StudioInfo.FirmwareAvailable("90HX")) {
+                        ReplyFail(id,action,"FEATURE_DISABLED","90HX 固件来源待核验，本次未修改引导。");
+                        return;
+                    }
                     if (!TryEnterGroup(action, id))
                     {
                         ReplyFail(id, action, "BUSY", BusyMessage(action));
                         return;
                     }
-                    // 必须先短路再放开 BCD 读取：通道 C 目前没接线，
-                    // 落到下面会被当成 Mode1 去改本机 {bootmgr}。
-                    string chGuard = ExtractPayloadString(json, "channel");
-                    if (string.Equals(chGuard, "C", StringComparison.OrdinalIgnoreCase))
+                    string chGuard = Field(payload, "channel");
+                    if ((chGuard != "A" && chGuard != "B") || Field(payload, "cardType") != "90HX")
                     {
                         ReplyFail(id, action, "NOT_SUPPORTED",
-                                  "U 盘引导通道尚未接入，请改用通道 A（UEFI 直启）或 B（Shell 链启）");
+                                  "只接受 90HX 的 A / B 通道");
                         return;
                     }
                     NativeCore.BcdReadAllowed = true;
                     // channel: A=UEFI 直启(Mode1) / B=UEFI Shell 链启(Mode2)
-                    string ch = ExtractPayloadString(json, "channel");
-                    string mode = ExtractPayloadString(json, "mode");
-                    bool useMode2 = string.Equals(ch, "B", StringComparison.OrdinalIgnoreCase)
-                                    || string.Equals(mode, "2", StringComparison.OrdinalIgnoreCase)
-                                    || string.Equals(mode, "Mode2", StringComparison.OrdinalIgnoreCase);
+                    bool useMode2 = chGuard=="B";
                     LogInfo("安装解锁载荷: " + (useMode2 ? "Mode2 UEFI Shell" : "Mode1 UEFI 直启"));
                     string rid = id;
                     Task.Run(new Action(delegate
@@ -1091,11 +964,22 @@ namespace CMP90HXToolbox
                         bool ok;
                         try
                         {
+                            NativeCore.InvalidateBootRecord();
+                            var status=SystemDetector.DetectAll();
+                            if(!NativeCore.BootRecordKnown || !status.FirmwareKnown || !status.IsUefi ||
+                               !status.SecureBootKnown || status.SecureBootEnabled ||
+                               status.PcieMode==NativeCore.PcieUnlockMode.DirtyState) {
+                                ReplyFail(rid,action,"VALIDATION_FAILED","当前引导环境未通过核对，未写入。"); return;
+                            }
+                            if (!Devices.OneModel("CMP 90HX")) {
+                                ReplyFail(rid, action, "VALIDATION_FAILED", "未检测到唯一在场的 CMP 90HX，操作已终止"); return;
+                            }
                             ok = useMode2
                                 ? NativeCore.InstallPcieMode2Async(LogPower).Result
                                 : NativeCore.InstallPcieMode1Async(LogPower).Result;
                         }
                         catch (Exception ex) { LogCrash("安装解锁载荷失败", ex); ok = false; }
+                        NativeCore.InvalidateBootRecord();
                         // 只在成功时记账。
                         // 失败时写 0 是错的：失败可能发生在预清理就中止（此时机器仍处于
                         // 已解锁状态），写 0 会把「已解锁」翻成「未解锁」，比不写更糟。
@@ -1125,13 +1009,24 @@ namespace CMP90HXToolbox
                         ReplyFail(id, action, "BUSY", BusyMessage(action));
                         return;
                     }
-                    NativeCore.BcdReadAllowed = true;
+                    if(!NativeCore.BcdReadAllowed || !NativeCore.BootRecordKnown) {
+                        ReplyFail(id,action,"VALIDATION_FAILED","请先检测并确认本机引导记录。");return;
+                    }
                     LogInfo("回滚引导与解锁载荷…");
                     string rid = id;
                     Task.Run(new Action(delegate
                     {
                         bool ok = false;
-                        try { ok = NativeCore.CleanAllPcieUnlocks(LogPower); }
+                        try {
+                            NativeCore.InvalidateBootRecord();
+                            string detail;
+                            var mode=NativeCore.DetectCurrentPcieUnlockMode(out detail);
+                            if(!NativeCore.BootRecordKnown || mode==NativeCore.PcieUnlockMode.None) {
+                                ReplyFail(rid,action,"VALIDATION_FAILED","当前没有可核对的引导记录，已停止恢复。");return;
+                            }
+                            ok=NativeCore.CleanAllPcieUnlocks(LogPower);
+                            NativeCore.InvalidateBootRecord();
+                        }
                         catch (Exception ex) { LogCrash("回滚失败", ex); }
                         // 还原成功后清除状态：开机不读 BCD 也能显示「未解锁」
                         // 同样只在成功时写：回滚失败时机器可能仍是解锁状态，
@@ -1147,22 +1042,20 @@ namespace CMP90HXToolbox
                 }
                 else if (action == "factory.reset")
                 {
-                    // 与 unlock.install / unlock.rollback 同组：都会改 BCD 与 ESP，
-                    // 并发执行等于两串 bcdedit 交错，可以把 BCD 写坏。
+                    // 与改名和快照还原串行，避免同时写同一显卡。
                     if (!TryEnterGroup(action, id))
                     {
                         ReplyFail(id, action, "BUSY", BusyMessage(action));
                         return;
                     }
                     // confirmText 由前端二次确认弹窗填写，必须是完整大写 RESET
-                    string confirm = ExtractPayloadString(json, "confirmText");
+                    string confirm = Field(payload, "confirmText");
                     if (!string.Equals(confirm, "RESET", StringComparison.Ordinal))
                     {
                         ReplyFail(id, action, "VALIDATION_FAILED", "需要输入大写 RESET 确认");
                         return;
                     }
 
-                    NativeCore.BcdReadAllowed = true;   // 下面要读/改 BCD
                     LogInfo("===== 开始恢复出厂设置 =====");
                     string rid = id;
                     Task.Run(new Action(delegate
@@ -1170,20 +1063,12 @@ namespace CMP90HXToolbox
                         ResetReport rep = new ResetReport();
 
                         // ---- 步骤 1：还原显卡型号名 ----
-                        LogInfo("[恢复出厂 1/4] 还原显卡型号名…");
+                        LogInfo("[恢复出厂 1/2] 还原显卡型号名…");
                         try
                         {
-                            bool okName = NativeCore.RestoreGpuTo90hxAsync(LogPower).Result;
-                            // 回读校验：该方法内部多处 catch{}，返回值不足以证明真的改了。
-                            string desc = NativeCore.ReadGpuDriverDesc();
-                            if (!okName)
-                                rep.Fail("步骤1 显卡型号: 还原调用返回失败（详见上面的日志）");
-                            else if (string.IsNullOrEmpty(desc))
-                                rep.Fail("步骤1 显卡型号: 无法回读驱动类 DriverDesc，不能确认已还原");
-                            else if (desc.IndexOf("CMP", StringComparison.OrdinalIgnoreCase) < 0)
-                                rep.Fail("步骤1 显卡型号: 回读仍是 " + desc);
-                            else
-                                rep.Pass("步骤1 显卡型号已还原为 " + desc);
+                            Devices.Refresh(null);
+                            foreach(Device d in Devices.All) if(d.Supported && d.Renamed) Devices.Rename(d.Key,null,LogPower);
+                            rep.Pass("已核对在场 CMP 设备显示名");
                         }
                         catch (Exception ex)
                         {
@@ -1191,77 +1076,14 @@ namespace CMP90HXToolbox
                             rep.Fail("步骤1 显卡型号: " + ex.Message);
                         }
 
-                        // ---- 步骤 2：清理全部 PCIe 引导载荷 ----
-                        LogInfo("[恢复出厂 2/4] 清理全部 PCIe 引导载荷…");
-                        try
-                        {
-                            bool okBcd = NativeCore.CleanAllPcieUnlocks(LogPower);
-                            if (okBcd)
-                            {
-                                // 记账写 0：开机不读 BCD 也不会把「已解锁」显示出来
-                                try { NativeCore.MarkPcieUnlocked(false); } catch { }
-                                rep.Pass("步骤2 PCIe 引导载荷已清理（BCD 与 ESP 恢复官方状态）");
-                            }
-                            else
-                            {
-                                rep.Fail("步骤2 PCIe 引导载荷: 清理未完成（bcdedit 或 ESP 操作失败，详见上面的日志）");
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            LogCrash("恢复出厂-清理引导载荷失败", ex);
-                            rep.Fail("步骤2 PCIe 引导载荷: " + ex.Message);
-                        }
-
-                        // ---- 步骤 3：清理状态文件 ----
-                        LogInfo("[恢复出厂 3/4] 清理本地状态文件…");
-                        try
-                        {
-                            string[] files = new string[]
-                            {
-                                Path.Combine(NativeCore.GetConfigDirectory(), "pcie-unlocked.txt"),
-                                Path.Combine(NativeCore.GetConfigDirectory(), "compat-state.txt"),
-                                // 实际生效的解锁状态文件在 data\state 下，两处都要清
-                                Path.Combine(NativeCore.GetDataDirectory(), "state", "pcie-unlocked.txt")
-                            };
-                            StringBuilder deleted = new StringBuilder();
-                            StringBuilder delErr = new StringBuilder();
-                            for (int i = 0; i < files.Length; i++)
-                            {
-                                string f = files[i];
-                                try
-                                {
-                                    if (!File.Exists(f)) continue;
-                                    File.Delete(f);
-                                    // 两处可能都有 pcie-unlocked.txt，同一个名字只报一次
-                                    string fn = Path.GetFileName(f);
-                                    if (deleted.ToString().IndexOf(fn, StringComparison.Ordinal) < 0)
-                                        deleted.Append(fn).Append(' ');
-                                }
-                                catch (Exception exDel)
-                                {
-                                    delErr.Append(Path.GetFileName(f)).Append(": ").Append(exDel.Message).Append("；");
-                                }
-                            }
-                            if (delErr.Length > 0)
-                                rep.Fail("步骤3 状态文件: 删除失败 " + delErr.ToString().TrimEnd('；'));
-                            else
-                                rep.Pass("步骤3 状态文件已清理（" +
-                                         (deleted.Length > 0 ? "删除 " + deleted.ToString().Trim() : "本来就没有残留文件") + "）");
-                        }
-                        catch (Exception ex)
-                        {
-                            LogCrash("恢复出厂-清理状态文件失败", ex);
-                            rep.Fail("步骤3 状态文件: " + ex.Message);
-                        }
-
-                        // ---- 步骤 4：删除省电计划任务 ----
-                        LogInfo("[恢复出厂 4/4] 移除省电计划任务…");
+                        // 常规重置不修改系统引导，不移除引导备份或恢复标记。
+                        // ---- 步骤 2：删除省电计划任务 ----
+                        LogInfo("[恢复出厂 2/2] 移除省电计划任务…");
                         try
                         {
                             if (!NativeCore.IsPowerSaverTaskInstalled())
                             {
-                                rep.Pass("步骤4 省电计划任务: 本来就没安装，跳过");
+                                rep.Pass("步骤2 省电计划任务: 本来就没安装，跳过");
                             }
                             else
                             {
@@ -1269,18 +1091,18 @@ namespace CMP90HXToolbox
                                 // 该方法的 schtasks 兜底分支无论成败都 return true，
                                 // 必须重新查询确认，不能信返回值。
                                 if (NativeCore.IsPowerSaverTaskInstalled())
-                                    rep.Fail("步骤4 省电计划任务: 删除后仍能查询到该任务");
+                                    rep.Fail("步骤2 省电计划任务: 删除后仍能查询到该任务");
                                 else
-                                    rep.Pass("步骤4 省电计划任务已移除");
+                                    rep.Pass("步骤2 省电计划任务已移除");
                             }
                         }
                         catch (Exception ex)
                         {
                             LogCrash("恢复出厂-移除省电任务失败", ex);
-                            rep.Fail("步骤4 省电计划任务: " + ex.Message);
+                            rep.Fail("步骤2 省电计划任务: " + ex.Message);
                         }
 
-                        // 型号名/引导/功耗状态都变过，整页重推
+                        // 回读型号与任务状态。
                         PostToPage(HardwareBridge.SpoofStateEvt());
                         PostToPage(HardwareBridge.DeviceSnapshotEvt());
                         PostToPage(HardwareBridge.GpuListEvt());
@@ -1305,167 +1127,9 @@ namespace CMP90HXToolbox
                     }));
                     return;
                 }
-                else if (action == "dlss.checkUpdate")
+                else if (action == "dlss.checkUpdate" || action == "dlss.deploy" || action == "dlss.preflight")
                 {
-                    if (!TryEnterGroup(action, id))
-                    {
-                        ReplyFail(id, action, "BUSY", BusyMessage(action));
-                        return;
-                    }
-                    LogInfo("检查 DLSS 5 资源包…");
-                    string rid = id;
-                    Task.Run(new Action(delegate
-                    {
-                        string pdesc;
-                        DlssPack.ResolveProxy(out pdesc);
-                        LogInfo("代理: " + pdesc);
-                        string tag, assetName;
-                        string url = DlssPack.ResolveLatestAsset(out tag, out assetName, LogPower);
-                        if (string.IsNullOrEmpty(url) || string.IsNullOrEmpty(tag))
-                        {
-                            ReplyFail(rid, action, "NETWORK", "解析最新版本失败");
-                            return;
-                        }
-                        LogInfo("最新版本: " + tag + "（资产: " + assetName + "）");
-
-                        string dir = NativeCore.GetDlssUnlockedDirectory();
-                        string zip = Path.Combine(dir, "dlss-unlocked-standalone-" + tag + ".zip");
-                        // 本地有这个文件不等于它完好：实测拿到过 3KB 的假 zip。
-                        // 无效则删掉重新下载，避免一直卡在「已是该版本」。
-                        if (File.Exists(zip) && !DlssPack.IsValidZip(zip))
-                        {
-                            long badLen = 0;
-                            try { badLen = new FileInfo(zip).Length; } catch { }
-                            try { File.Delete(zip); } catch { }
-                            LogInfo("本地包无效（" + badLen + " 字节），已删除并重新下载");
-                        }
-                        if (File.Exists(zip))
-                        {
-                            string v = NativeCore.ValidateDlssUnlockedPackage(LogPower);
-                            LogInfo("本地已是该版本（" + v + "）");
-                            PostToPage(HardwareBridge.DlssStateEvt());
-                            ReplyDataJson(rid, action, "{\"tag\":" + HardwareBridge.Quote(tag) + ",\"downloaded\":true}");
-                            return;
-                        }
-
-                        // 下载进度实时推给界面
-                        DlssPack.OnProgress = delegate (int pct, long read, long total)
-                        {
-                            PostToPage("{\"kind\":\"evt\",\"action\":\"dlss.download\",\"payload\":{\"percent\":" +
-                                       pct + ",\"readBytes\":" + read + ",\"totalBytes\":" + total + "}}");
-                        };
-                        string mirror = ExtractPayloadString(json, "mirror");
-                        LogInfo("开始下载 " + assetName + (string.IsNullOrEmpty(mirror) ? "（自动选源）" : "（源: " + mirror + "）"));
-                        bool ok = DlssPack.DownloadToLegacyDir(url, tag, mirror, LogPower);
-                        DlssPack.OnProgress = null;
-                        string validation = ok ? NativeCore.ValidateDlssUnlockedPackage(LogPower) : "下载失败";
-                        LogInfo("资源包: " + validation);
-                        PostToPage(HardwareBridge.DlssStateEvt());
-                        if (ok) ReplyDataJson(rid, action, "{\"tag\":" + HardwareBridge.Quote(tag) + ",\"downloaded\":true}");
-                        else ReplyFail(rid, action, "NETWORK", "资源包下载失败");
-                    }));
-                    return;
-                }
-                else if (action == "dlss.preflight")
-                {
-                    string gameDir = ExtractPayloadString(json, "gameDir");
-                    string proxyName = ExtractPayloadString(json, "proxyName");
-                    bool reFw = json.IndexOf("\"injectReFramework\":true") >= 0;
-                    string rid = id;
-
-                    // 必须离开 UI 线程：上次同步执行（含全进程枚举）直接把界面卡死闪退
-                    Task.Run(new Action(delegate
-                    {
-                        try
-                        {
-                            NativeCore.DlssPreflightResult r =
-                                NativeCore.PreflightDlssDeploy(gameDir, proxyName, reFw);
-                            if (r == null || r.Items == null)
-                            {
-                                ReplyFail(rid, action, "INTERNAL", "预检未返回结果");
-                                return;
-                            }
-                            int failed = 0;
-                            StringBuilder sb = new StringBuilder(400);
-                            sb.Append("[");
-                            for (int i = 0; i < r.Items.Count; i++)
-                            {
-                                NativeCore.DlssCheckItem it = r.Items[i];
-                                if (!it.Ok) failed++;
-                                if (i > 0) sb.Append(',');
-                                sb.Append("{\"name\":").Append(HardwareBridge.Quote(it.Name))
-                                  .Append(",\"ok\":").Append(it.Ok ? "true" : "false")
-                                  .Append(",\"blocking\":").Append(it.Blocking ? "true" : "false")
-                                  .Append(",\"detail\":").Append(HardwareBridge.Quote(it.Detail)).Append('}');
-                            }
-                            sb.Append("]");
-                            LogInfo("预检: " + (failingText(failed)) + "（共 " + r.Items.Count + " 项）");
-                            ReplyDataJson(rid, action, "{\"passed\":" + (r.Passed ? "true" : "false") +
-                                          ",\"failedCount\":" + failed + ",\"items\":" + sb.ToString() + "}");
-                        }
-                        catch (Exception ex)
-                        {
-                            LogCrash("预检异常", ex);
-                            ReplyFail(rid, action, "INTERNAL", "预检出错: " + ex.Message);
-                        }
-                    }));
-                    return;
-                }
-                else if (action == "dlss.deploy")
-                {
-                    if (!TryEnterGroup(action, id))
-                    {
-                        ReplyFail(id, action, "BUSY", BusyMessage(action));
-                        return;
-                    }
-                    string gameDir = ExtractPayloadString(json, "gameDir");
-                    if (string.IsNullOrEmpty(gameDir))
-                    {
-                        ReplyFail(id, action, "CHECKSUM_MISMATCH", "请先选择游戏目录");
-                        return;
-                    }
-                    // 勾选项决定部署哪些组件；缺省时只装内置帧生成
-                    bool doFrame = json.IndexOf("\"frame\":false") < 0;
-                    bool doUnlock = json.IndexOf("\"unlock\":true") >= 0;
-                    if (!doFrame && !doUnlock)
-                    {
-                        ReplyFail(id, action, "CHECKSUM_MISMATCH", "请至少勾选一个组件");
-                        return;
-                    }
-
-                    string proxyName = ExtractPayloadString(json, "proxyName");
-                    bool reFw = json.IndexOf("\"injectReFramework\":true") >= 0;
-                    string opt = ExtractPayloadString(json, "optLevel");
-                    string maxFrames = ExtractPayloadString(json, "maxFrames");
-                    string engine = ExtractPayloadString(json, "engine");
-                    string preset = ExtractPayloadString(json, "preset");
-                    string srMode = ExtractPayloadString(json, "srMode");
-
-                    LogInfo("部署 → " + gameDir + "（" +
-                            (doFrame ? "帧生成" : "") + (doFrame && doUnlock ? "+" : "") +
-                            (doUnlock ? "DLSS解锁" : "") + "）");
-                    string rid = id;
-                    Task.Run(new Action(delegate
-                    {
-                        bool ok = true;
-                        if (doFrame)
-                        {
-                            bool f = false;
-                            try { f = NativeCore.InjectDlssG(gameDir, opt, maxFrames, reFw, proxyName, engine, preset, srMode, LogPower); }
-                            catch (Exception ex) { LogCrash("部署帧生成失败", ex); }
-                            if (!f) ok = false;
-                        }
-                        if (ok && doUnlock)
-                        {
-                            bool u = false;
-                            try { u = NativeCore.DeployDlssUnlockedToGame(gameDir, LogPower); }
-                            catch (Exception ex) { LogCrash("部署 DLSS 解锁失败", ex); }
-                            if (!u) ok = false;
-                        }
-                        PostToPage(HardwareBridge.DlssStateEvt());
-                        if (ok) ReplyOk(rid, action);
-                        else ReplyFail(rid, action, "FILE_LOCKED", "部署未全部成功，详见日志");
-                    }));
+                    ReplyFail(id, action, "NOT_SUPPORTED", "DLSS 5 / 帧生成已暂停，仅支持移除旧版部署");
                     return;
                 }
                 else if (action == "dlss.remove")
@@ -1475,7 +1139,7 @@ namespace CMP90HXToolbox
                         ReplyFail(id, action, "BUSY", BusyMessage(action));
                         return;
                     }
-                    string gd = ExtractPayloadString(json, "gameDir");
+                    string gd = Field(payload, "gameDir");
                     if (string.IsNullOrEmpty(gd))
                     {
                         ReplyFail(id, action, "CHECKSUM_MISMATCH", "请先选择游戏目录");
@@ -1489,49 +1153,9 @@ namespace CMP90HXToolbox
                         try { ok = NativeCore.RemoveDlssG(gd, LogPower); }
                         catch (Exception ex) { LogCrash("移除帧生成失败", ex); }
 
-                        // DLSS5（OptiScaler 那一套）没有内置移除函数，
-                        // 这里按已知文件名把它们改成 .hxbak 备份，避免硬删。
-                        try
-                        {
-                            string[] unlockFiles = new string[] {
-                                "dxgi.dll", "OptiScaler.ini", "nvngx.dll_dlssnr.dll",
-                                "renodx-dlss5.addon64", "nvngx_dlss.dll", "nvngx_dlssg.dll"
-                            };
-                            int moved = 0;
-                            for (int i = 0; i < unlockFiles.Length; i++)
-                            {
-                                string p = Path.Combine(gd, unlockFiles[i]);
-                                if (!File.Exists(p)) continue;
-                                try
-                                {
-                                    string bak = p + ".hxbak";
-                                    if (File.Exists(bak))
-                                    {
-                                        // 已经有备份了：说明 p 是「打过补丁的文件」，bak 才是原件。
-                                        // 绝对不能删 bak 再 Move —— 那等于用补丁文件覆盖用户原件，
-                                        // 反复移除几次原始 DLL 就永久没了。
-                                        string extra = p + ".hxbak.new";
-                                        try { if (File.Exists(extra)) File.Delete(extra); } catch { }
-                                        File.Move(p, extra);
-                                        moved++;
-                                        LogPower("已移出补丁文件 " + unlockFiles[i] +
-                                                 "（原件备份 .hxbak 保留不动）", false);
-                                    }
-                                    else
-                                    {
-                                        File.Move(p, bak);
-                                        moved++;
-                                        LogPower("已备份 DLSS5 文件: " + unlockFiles[i] + " → .hxbak", false);
-                                    }
-                                }
-                                catch (Exception ex2) { LogPower("备份 " + unlockFiles[i] + " 失败: " + ex2.Message, true); }
-                            }
-                            if (moved == 0) LogPower("未发现 DLSS5 文件（可能未部署过）", false);
-                        }
-                        catch (Exception ex3) { LogCrash("清理 DLSS5 文件失败", ex3); }
                         PostToPage(HardwareBridge.DlssStateEvt());
                         if (ok) ReplyOk(rid, action);
-                        else ReplyFail(rid, action, "FILE_LOCKED", "移除未完成，详见日志");
+                        else ReplyFail(rid, action, "VALIDATION_FAILED", "未完成移除，请检查旧版部署记录和文件占用情况。详见日志。");
                     }));
                     return;
                 }
@@ -1539,7 +1163,7 @@ namespace CMP90HXToolbox
                 {
                     // 只是切换界面上的显卡卡片，属于前端选择态；
                     // 但命令仍要应答，否则会掉进「尚未接入新版界面」兜底。
-                    string cardSel = ExtractPayloadString(json, "card");
+                    string cardSel = Field(payload, "card");
                     LogInfo("选择显卡: " + (string.IsNullOrEmpty(cardSel) ? "90HX" : cardSel));
                     PostToPage(HardwareBridge.UnlockStateEvt());
                     // 必须回执：页面的 sendCmd 收到同 id 的 res 才会解除按钮的
@@ -1547,67 +1171,42 @@ namespace CMP90HXToolbox
                     ReplyOk(id, action);
                     return;
                 }
-                else if (action == "unlock.toolkit")
+                else if (action == "unlock.export40")
                 {
-                    // 40HX 走外置工具：先解压 toolkit，再启动对应 exe
-                    string card = ExtractPayloadString(json, "card");
-                    string op = ExtractPayloadString(json, "op");
-                    if (string.IsNullOrEmpty(card)) card = "40HX";
-                    if (string.IsNullOrEmpty(op)) op = "check";
-
-                    string key = string.Equals(card, "50HX", StringComparison.OrdinalIgnoreCase) ? "50hx" : "40hx";
-                    string exeName = string.Equals(op, "install", StringComparison.OrdinalIgnoreCase) ? "40HXInstaller.exe"
-                                   : string.Equals(op, "uninstall", StringComparison.OrdinalIgnoreCase) ? "40HXUninstaller.exe"
-                                   : "40HXCheck.exe";
-
-                    if (key == "50hx")
-                    {
-                        ReplyFail(id, action, "NOT_SUPPORTED", "50HX 暂未验证解锁");
-                        return;
+                    if(StudioInfo.Preview || StudioInfo.Export40Version==null) {
+                        ReplyFail(id,action,"FEATURE_DISABLED","当前没有通过校验的 40HX 固件。"); return;
                     }
-
-                    string rid = id;
-                    Task.Run(new Action(delegate
-                    {
-                        try
-                        {
-                            string dir = NativeCore.EnsureToolkitExtracted("40hx");
-                            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
-                            {
-                                ReplyFail(rid, action, "INTERNAL", "工具解压失败");
-                                return;
-                            }
-                            string exe = Path.Combine(dir, exeName);
-                            if (!File.Exists(exe))
-                            {
-                                LogInfo("工具不存在: " + exeName + "，目录: " + dir);
-                                // 只回文件名等于没说：用户需要知道去哪找、为什么没有
-                                ReplyFail(rid, action, "FILE_NOT_FOUND",
-                                          "未找到 " + exeName + "（应为 " + dir + "\\" + exeName +
-                                          "）。可能是内置资源包缺失或不完整。");
-                                return;
-                            }
-
-                            LogInfo("启动外置工具: " + exeName + "（需要管理员权限，会弹 UAC）");
-                            System.Diagnostics.ProcessStartInfo psi =
-                                new System.Diagnostics.ProcessStartInfo(exe);
-                            psi.WorkingDirectory = dir;
-                            psi.UseShellExecute = true;
-                            psi.Verb = "runas";     // 安装器要写驱动/引导，必须提权
-                            System.Diagnostics.Process.Start(psi);
-                            ReplyOk(rid, action);
-                        }
-                        catch (Exception ex)
-                        {
-                            LogCrash("启动外置工具失败", ex);
-                            ReplyFail(rid, action, "INTERNAL", ex.Message);
-                        }
-                    }));
+                    var save=new Microsoft.Win32.SaveFileDialog {
+                        Title="导出 40HX 独立固件与校验信息", DefaultExt=".zip", Filter="ZIP 压缩文件|*.zip",
+                        AddExtension=true, OverwritePrompt=false, FileName="CMP40HX-v"+StudioInfo.Export40Version+".zip"
+                    };
+                    if(save.ShowDialog(this)!=true) { ReplyFail(id,action,"CANCELLED","已取消导出"); return; }
+                    if(!String.Equals(Path.GetExtension(save.FileName),".zip",StringComparison.OrdinalIgnoreCase)) {
+                        ReplyFail(id,action,"INVALID_ARGUMENT","请选择 ZIP 文件。"); return;
+                    }
+                    if(File.Exists(save.FileName)) { ReplyFail(id,action,"INVALID_ARGUMENT","文件已存在，请另选文件名。"); return; }
+                    var data=StudioInfo.Create40Archive();
+                    using(var output=new FileStream(save.FileName,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                        output.Write(data,0,data.Length);
+                    ReplyDataJson(id,action,StudioInfo.Json(new {message="已导出 40HX 固件和校验文件，未修改系统引导。"}));
+                    return;
+                }
+                else if (action == "unlock.query40")
+                {
+                    string rid=id;
+                    Task.Run(delegate {
+                        try {
+                            var matches=Array.FindAll(Devices.Scan(),d=>d.Model!=null && d.Model.ModelName=="CMP 40HX");
+                            string message=matches.Length==0?"未发现 CMP 40HX":String.Join(" · ",Array.ConvertAll(matches,
+                                d=>"CMP 40HX "+(d.Bus??"总线未知")+(d.Healthy?" 驱动正常":" 驱动异常")));
+                            ReplyDataJson(rid,action,StudioInfo.Json(new {result=message}));
+                        } catch(Exception ex) { ReplyFail(rid,action,"INTERNAL",ex.Message); }
+                    });
                     return;
                 }
                 else if (action == "dual.scanGames")
                 {
-                    string drive = ExtractPayloadString(json, "drive");
+                    string drive = Field(payload, "drive");
                     string scope = string.IsNullOrEmpty(drive) ? "全部磁盘 + Steam/Epic" : drive;
                     LogInfo("扫描游戏: " + scope);
                     string rid = id;
@@ -1652,7 +1251,7 @@ namespace CMP90HXToolbox
                     // 前端用 postMessage(object)，WebMessageAsJson 给出的是原始 JSON 文本：
                     // Windows 路径里的 \ 在文本里是 \\，不还原就会把双反斜杠当成路径本体
                     // 写进注册表值名（界面回显也会变成双斜杠）。
-                    string exePath = JsonUnescape(ExtractPayloadString(json, "exePath"));
+                    string exePath = Field(payload, "exePath");
                     if (string.IsNullOrEmpty(exePath) || exePath.Trim().Length == 0)
                     {
                         ReplyFail(id, action, "VALIDATION_FAILED",
@@ -1778,12 +1377,14 @@ namespace CMP90HXToolbox
                 {
                     // 用户显式重扫时才允许读 BCD（调用 bcdedit 会有控制台闪窗）
                     NativeCore.BcdReadAllowed = true;
+                    NativeCore.InvalidateBootRecord();
                     LogInfo("重扫引导状态…");
                     Task.Run(new Action(delegate
                     {
-                        PostToPage(HardwareBridge.UnlockStateEvt());
-                        PostToPage(HardwareBridge.GpuListEvt());   // PCIe 标志变了，列表要跟着刷新
-                        ReplyOk(id, action);
+                        try {
+                            PostToPage(HardwareBridge.UnlockStateEvt());
+                            ReplyOk(id, action);
+                        } catch(Exception ex) { ReplyFail(id,action,"INTERNAL",ex.Message); }
                     }));
                     return;
                 }
@@ -1794,7 +1395,7 @@ namespace CMP90HXToolbox
                 }
                 else if (action == "dialog.browse")
                 {
-                    string kind = ExtractPayloadString(json, "kind");
+                    string kind = Field(payload, "kind");
                     string picked = ShowBrowseDialog(kind);
                     if (!string.IsNullOrEmpty(picked))
                     {
@@ -1804,57 +1405,11 @@ namespace CMP90HXToolbox
                     ReplyFail(id, action, "CANCELLED", "已取消选择");
                     return;
                 }
-                else if (action == "unlock.toolkit")
-                {
-                    // 兜底再判一次：主链上的分支若被前面的 return 挡住，
-                    // 这里仍能处理，避免误报「尚未接入新版界面」。
-                    string card2 = ExtractPayloadString(json, "card");
-                    string op2 = ExtractPayloadString(json, "op");
-                    if (string.IsNullOrEmpty(op2)) op2 = "check";
-                    if (string.Equals(card2, "50HX", StringComparison.OrdinalIgnoreCase))
-                    {
-                        ReplyFail(id, action, "NOT_SUPPORTED", "50HX 暂未验证解锁");
-                        return;
-                    }
-                    string rid3 = id;
-                    Task.Run(new Action(delegate
-                    {
-                        try
-                        {
-                            string dir3 = NativeCore.EnsureToolkitExtracted("40hx");
-                            string exe3 = string.Equals(op2, "install", StringComparison.OrdinalIgnoreCase)
-                                ? "40HXInstaller.exe"
-                                : (string.Equals(op2, "uninstall", StringComparison.OrdinalIgnoreCase)
-                                    ? "40HXUninstaller.exe" : "40HXCheck.exe");
-                            string full3 = Path.Combine(dir3, exe3);
-                            if (!File.Exists(full3))
-                            {
-                                LogInfo("工具不存在: " + exe3 + "，目录: " + dir3);
-                                ReplyFail(rid3, action, "FILE_LOCKED", "未找到 " + exe3);
-                                return;
-                            }
-                            LogInfo("启动外置工具: " + exe3 + "（会弹 UAC）");
-                            System.Diagnostics.ProcessStartInfo psi3 =
-                                new System.Diagnostics.ProcessStartInfo(full3);
-                            psi3.WorkingDirectory = dir3;
-                            psi3.UseShellExecute = true;
-                            psi3.Verb = "runas";
-                            System.Diagnostics.Process.Start(psi3);
-                            ReplyOk(rid3, action);
-                        }
-                        catch (Exception ex)
-                        {
-                            LogCrash("启动外置工具失败", ex);
-                            ReplyFail(rid3, action, "INTERNAL", ex.Message);
-                        }
-                    }));
-                    return;
-                }
                 else
                 {
                     // 关键：未接入的动作绝不假装成功。
                     // 否则用户看到「操作成功」，实际什么都没发生——比报错更危险。
-                    ReplyFail(id, action, "NOT_SUPPORTED", "该功能尚未接入新版界面，请暂用旧界面（--legacy）");
+                    ReplyFail(id, action, "NOT_SUPPORTED", "该功能尚未接入当前版本");
                     return;
                 }
 
@@ -1873,129 +1428,49 @@ namespace CMP90HXToolbox
             }
         }
 
-        /// <summary>从单层 JSON 里取字符串字段（足够应付 {kind,id,action,payload} 这层）。</summary>
-        private static string ExtractJsonString(string json, string key)
+        internal static bool PreviewAction(string action)
         {
-            string pat = "\"" + key + "\":\"";
-            int i = json.IndexOf(pat, StringComparison.Ordinal);
-            if (i < 0) return null;
-            i += pat.Length;
-            int j = json.IndexOf('"', i);
-            if (j < 0) return null;
-            return json.Substring(i, j - i);
-        }
-
-        private void ReplyOk(string id, string action)
-        {
-            ExitGroup(action, id);
-            if (!Dispatcher.CheckAccess())
-            {
-                Dispatcher.BeginInvoke(new Action(delegate { ReplyOk(id, action); }));
-                return;
-            }
-            try
-            {
-                if (_webView == null || _webView.CoreWebView2 == null) return;
-
-                StringBuilder sb = new StringBuilder(160);
-                sb.Append("{\"kind\":\"res\",\"id\":\"").Append(id == null ? string.Empty : id)
-                  .Append("\",\"action\":\"").Append(action)
-                  .Append("\",\"payload\":{\"ok\":true,\"data\":null}}");
-                _webView.CoreWebView2.PostWebMessageAsJson(sb.ToString());
-            }
-            catch (Exception ex)
-            {
-                LogCrash("回复网页消息失败", ex);
+            switch(action) {
+                case "app.init": case "app.ready": case "app.diag": case "theme.set":
+                case "window.min": case "window.max": case "window.close":
+                case "unlock.query40": case "device.refresh": case "device.select": case "about.open": case "about.load":
+                case "update.check": case "settings.save": case "logs.query": return true;
+                default:return false;
             }
         }
 
-        /// <summary>失败应答。页面会弹「[错误码] 原因」并把对应页面置为错误态。</summary>
-        private void ReplyFail(string id, string action, string code, string message)
+        private static string Field(Dictionary<string,object> fields,string name)
         {
-            ExitGroup(action, id);
-            if (!Dispatcher.CheckAccess())
-            {
-                Dispatcher.BeginInvoke(new Action(delegate { ReplyFail(id, action, code, message); }));
-                return;
-            }
-            try
-            {
-                if (_webView == null || _webView.CoreWebView2 == null) return;
-
-                StringBuilder sb = new StringBuilder(220);
-                sb.Append("{\"kind\":\"res\",\"id\":\"").Append(id == null ? string.Empty : id)
-                  .Append("\",\"action\":\"").Append(action)
-                  .Append("\",\"payload\":{\"ok\":false,\"data\":null,\"error\":{\"code\":\"").Append(code)
-                  .Append("\",\"message\":").Append(HardwareBridge.Quote(message)).Append("}}}");
-                _webView.CoreWebView2.PostWebMessageAsJson(sb.ToString());
-            }
-            catch (Exception ex)
-            {
-                LogCrash("回复失败消息出错", ex);
-            }
+            object value;
+            return fields!=null && fields.TryGetValue(name,out value)?value as string:null;
         }
 
-        private void ReplyWithPath(string id, string action, string path)
+        private static int NumberField(Dictionary<string,object> fields,string name)
         {
-            // 与 ReplyOk / ReplyFail / ReplyDataJson 一致：任何回执都必须释放组锁。
-            // 这里之前漏了——只要将来有组内命令走这条路，锁就会永久占住。
-            ExitGroup(action, id);
-            try
-            {
-                if (_webView == null || _webView.CoreWebView2 == null) return;
-
-                StringBuilder sb = new StringBuilder(320);
-                sb.Append("{\"kind\":\"res\",\"id\":\"").Append(id == null ? string.Empty : id)
-                  .Append("\",\"action\":\"").Append(action)
-                  .Append("\",\"payload\":{\"ok\":true,\"data\":{\"path\":")
-                  .Append(HardwareBridge.Quote(path)).Append("}}}");
-                _webView.CoreWebView2.PostWebMessageAsJson(sb.ToString());
-            }
-            catch (Exception ex)
-            {
-                LogCrash("回复路径出错", ex);
-            }
+            object value;
+            return fields!=null && fields.TryGetValue(name,out value) && value is int ? Math.Max(0,(int)value) : 0;
         }
 
-        /// <summary>只在 payload 段里找字段，避免命中信封自身的 "kind":"cmd"。</summary>
-        private static string ExtractPayloadString(string json, string key)
+        // 统一在本线程释放所属任务锁，回执的 UI 调度、已关闭检查均由 PostToPage 负责。
+        private void ReplyOk(string id,string action)
         {
-            int p = json.IndexOf("\"payload\"", StringComparison.Ordinal);
-            if (p < 0) return null;
-            string pat = "\"" + key + "\":\"";
-            int i = json.IndexOf(pat, p, StringComparison.Ordinal);
-            if (i < 0) return null;
-            i += pat.Length;
-            int j = json.IndexOf('"', i);
-            if (j < 0) return null;
-            return json.Substring(i, j - i);
+            ReplyDataJson(id,action,"null");
         }
-
-        /// <summary>带自定义 data 的应答（data 已是合法 JSON 片段）。</summary>
-        private void ReplyDataJson(string id, string action, string dataJson)
+        private void ReplyWithPath(string id,string action,string path)
         {
-            // 必须在这里也释放组锁：下载类命令成功时走的正是 ReplyDataJson，
-            // 漏掉它会导致 update.download 成功后 update.apply 永远 BUSY。
-            ExitGroup(action, id);
-            if (!Dispatcher.CheckAccess())
-            {
-                Dispatcher.BeginInvoke(new Action(delegate { ReplyDataJson(id, action, dataJson); }));
-                return;
-            }
-            try
-            {
-                if (_webView == null || _webView.CoreWebView2 == null) return;
-                StringBuilder sb = new StringBuilder(512);
-                sb.Append("{\"kind\":\"res\",\"id\":\"").Append(id == null ? string.Empty : id)
-                  .Append("\",\"action\":\"").Append(action)
-                  .Append("\",\"payload\":{\"ok\":true,\"data\":")
-                  .Append(dataJson).Append("}}");
-                _webView.CoreWebView2.PostWebMessageAsJson(sb.ToString());
-            }
-            catch (Exception ex)
-            {
-                LogCrash("回复数据消息出错", ex);
-            }
+            ReplyDataJson(id,action,StudioInfo.Json(new {path=path}));
+        }
+        private void ReplyFail(string id,string action,string code,string message)
+        {
+            if (code!="BUSY") ExitGroup(action,id);
+            PostToPage(StudioInfo.Json(new {kind="res",id=id,action=action,
+                payload=new {ok=false,data=(object)null,error=new {code=code,message=message}}}));
+        }
+        private void ReplyDataJson(string id,string action,string dataJson)
+        {
+            ExitGroup(action,id);
+            PostToPage("{\"kind\":\"res\",\"id\":"+HardwareBridge.Quote(id)+",\"action\":"+HardwareBridge.Quote(action)+
+                ",\"payload\":{\"ok\":true,\"data\":"+(dataJson??"null")+"}}");
         }
 
         private static string failingText(int failed)
@@ -2031,53 +1506,6 @@ namespace CMP90HXToolbox
             }
         }
 
-        /// <summary>
-        /// 还原 JSON 字符串字面量里的转义。
-        /// WebMessageAsJson 给出的是原始 JSON 文本，Windows 路径里的反斜杠在文本里是 "\\"；
-        /// 不还原就把双反斜杠当成路径本体（写进注册表值名后会一直带着双斜杠）。
-        /// </summary>
-        private static string JsonUnescape(string s)
-        {
-            if (string.IsNullOrEmpty(s) || s.IndexOf('\\') < 0) return s;
-
-            StringBuilder sb = new StringBuilder(s.Length);
-            for (int i = 0; i < s.Length; i++)
-            {
-                char c = s[i];
-                if (c != '\\' || i + 1 >= s.Length)
-                {
-                    sb.Append(c);
-                    continue;
-                }
-                char n = s[++i];
-                switch (n)
-                {
-                    case '"': sb.Append('"'); break;
-                    case '\\': sb.Append('\\'); break;
-                    case '/': sb.Append('/'); break;
-                    case 'n': sb.Append('\n'); break;
-                    case 'r': sb.Append('\r'); break;
-                    case 't': sb.Append('\t'); break;
-                    case 'b': sb.Append('\b'); break;
-                    case 'f': sb.Append('\f'); break;
-                    case 'u':
-                        int code;
-                        if (i + 4 < s.Length &&
-                            int.TryParse(s.Substring(i + 1, 4),
-                                System.Globalization.NumberStyles.HexNumber,
-                                System.Globalization.CultureInfo.InvariantCulture, out code))
-                        {
-                            sb.Append((char)code);
-                            i += 4;
-                        }
-                        else sb.Append('u');
-                        break;
-                    default: sb.Append(n); break;
-                }
-            }
-            return sb.ToString();
-        }
-
         /// <summary>取文件名用于提示；路径异常时退回原文，不让拼消息把整个操作搞挂。</summary>
         private static string SafeFileName(string path)
         {
@@ -2103,27 +1531,6 @@ namespace CMP90HXToolbox
                 LogCrash("打开保存对话框失败", ex);
                 return null;
             }
-        }
-
-        /// <summary>只在 payload 段里找数字字段。</summary>
-        private static int ExtractPayloadNumber(string json, string key)
-        {
-            int p = json.IndexOf("\"payload\"", StringComparison.Ordinal);
-            if (p < 0) return 0;
-            string pat = "\"" + key + "\":";
-            int i = json.IndexOf(pat, p, StringComparison.Ordinal);
-            if (i < 0) return 0;
-            i += pat.Length;
-            while (i < json.Length && (json[i] == ' ' || json[i] == '"')) i++;
-            int start = i;
-            while (i < json.Length && (char.IsDigit(json[i]) || json[i] == '.')) i++;
-            if (i <= start) return 0;
-            double v;
-            if (double.TryParse(json.Substring(start, i - start),
-                System.Globalization.NumberStyles.Any,
-                System.Globalization.CultureInfo.InvariantCulture, out v))
-                return (int)Math.Round(v);
-            return 0;
         }
 
         private static void LogPower(string message, bool isError)

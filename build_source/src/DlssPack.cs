@@ -546,7 +546,7 @@ namespace CMP90HXToolbox
         }
 
         /// <summary>下载进度回调：percent(0-100), 已读字节, 总字节。宿主用它向前端推事件。</summary>
-        public static Action<int, long, long> OnProgress;
+        public static Action<int, long, long> OnProgress = null;
 
         public static bool IsValidZip(string path)
         {

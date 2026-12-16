@@ -9,61 +9,17 @@ using System.Text.RegularExpressions;
 
 namespace CMP90HXToolbox
 {
-    /// <summary>
-    /// 软件自更新：下载安装包 → 校验 SHA-256 → 生成替换脚本并重启。
-    ///
-    /// 为什么覆盖 exe 要交给外部 .cmd 而不是 C# 自己干：
-    /// 正在运行的 exe 被系统以「映射映像」方式锁着，任何进程都写不进去。
-    /// 只能起一个独立脚本，等主进程退出后由它动手；主程序只负责退出。
-    ///
-    /// 两条硬规矩，别为了「先跑通」改掉：
-    /// 1. 不关闭 TLS 证书校验（不要碰 ServicePointManager.ServerCertificateValidationCallback）；
-    /// 2. 不跳过哈希校验。清单没给合法 sha256、或算出来对不上，
-    ///    就地删除文件并失败——宁可让用户重下，也不能把来路不明的 exe 换到主程序位置。
-    ///
-    /// 唯一的例外是 GitHub 页面降级链路（UpdateChecker.Unverified）：
-    /// API 被限流时页面上拿不到官方 sha256，此时只放行 **github.com 直链**，
-    /// 并用「主机白名单 + PE 头 + 体积下限」代替哈希做最低限度验真；
-    /// 非 github.com 直链仍然一律拒绝，原规则不变。
-    /// </summary>
     internal static class UpdateInstaller
     {
-        /// <summary>一次下载/应用的执行结果，WebShell 直接转成前端 res，不在此处拼 JSON。</summary>
-        /// <summary>
-        /// 是否已有通过 SHA-256 校验、等待应用的安装包。
-        /// 状态事件据此点亮「应用更新」按钮——否则 StubStates 每次刷新
-        /// 都会重推 verified:false，把刚下载好的状态打回禁用。
-        /// </summary>
-        public static bool HasVerifiedPackage
-        {
-            get
-            {
-                try { return !string.IsNullOrEmpty(_pendingPackage) && File.Exists(_pendingPackage); }
-                catch { return false; }
-            }
+        private static volatile bool cancelled;
+        private static volatile HttpWebRequest active;
+        private static string pendingKey;
+        public static void Cancel() { cancelled=true; var req=active; if(req!=null) req.Abort(); }
+        public static void Reset() { _pendingPackage=null; _pendingSha=null; _pendingVersion=null; }
+        public static bool HasVerifiedPackage {
+            get { var p=ReleaseFeed.Latest; return UpdateChecker.Usable(p) && _pendingSha==p.Sha256 &&
+                _pendingVersion==p.Version && File.Exists(_pendingPackage); }
         }
-
-        /// <summary>当前待应用的包是否来自「GitHub 页面降级」链路（没有官方 sha256，
-        /// 只做了 github.com 直链 + PE 头 + 体积校验）。界面必须区分显示，不能标成"已校验"。</summary>
-        public static bool PendingUnverified
-        {
-            get
-            {
-                try { return _pendingUnverified && HasVerifiedPackage; }
-                catch { return false; }
-            }
-        }
-
-        /// <summary>待应用安装包的文件名，供界面展示。</summary>
-        public static string VerifiedPackageName
-        {
-            get
-            {
-                try { return HasVerifiedPackage ? Path.GetFileName(_pendingPackage) : ""; }
-                catch { return ""; }
-            }
-        }
-
         public sealed class UpdateResult
         {
             public bool Ok;
@@ -80,10 +36,6 @@ namespace CMP90HXToolbox
         private static string _pendingPackage;
         private static string _pendingVersion;
         private static string _pendingSha;
-        // 无摘要放行的包：值为 true 时 _pendingSha 为 null，应用前改用 PE 校验复核
-        private static bool _pendingUnverified;
-
-        /// <summary>更新包目录：ProgramData\CMP90HX_Toolbox\update。</summary>
         public static string UpdateDir
         {
             get
@@ -104,328 +56,56 @@ namespace CMP90HXToolbox
             }
         }
 
-        // ==================== 下载 ====================
-
-        /// <summary>
-        /// 下载更新包。progress 回传 (percent, 已读字节, 总字节)，
-        /// percent 为 -1 表示服务端没给 Content-Length（前端显示为不确定进度）。
-        /// </summary>
-        public static UpdateResult Download(Action<string, bool> log, Action<int, long, long> progress)
+        public static UpdateResult Download(Action<string,bool> log,Action<int,long,long> progress)
         {
-            UpdateResult r = new UpdateResult();
-            // 每次下载都作废上一次的结果，避免「新包下载失败，旧包被当成新包应用」
-            _pendingPackage = null;
-            _pendingVersion = null;
-            _pendingSha = null;
-            _pendingUnverified = false;
-
-            try
-            {
-                AppSettings.Load();
-                // 留空 = 官方 GitHub 仓库，不再报「未配置」；填了别的才覆盖
-                string manifestUrl = AppSettings.EffectiveUpdateSource;
-
-                string fetchErr;
-                ManifestInfo mi = FetchManifest(manifestUrl, log, out fetchErr);
-                if (mi == null)
-                    return Fail(r, "NETWORK", string.IsNullOrEmpty(fetchErr) ? "无法获取更新信息" : fetchErr);
-
-                r.Version = mi.Version;
-                if (string.IsNullOrEmpty(mi.Version))
-                    return Fail(r, "NETWORK", "更新清单无法解析（既不是版本号，也不是合法 JSON）");
-
-                // 纯文本清单只有版本号：检查更新够用，但没法定位安装包，
-                // 这时必须说清楚缺什么，而不是含糊地报「下载失败」。
-                if (string.IsNullOrEmpty(mi.PackageUrl))
-                    return Fail(r, "NETWORK", "更新清单缺少 url 字段，无法定位安装包");
-                if (!IsHttpUrl(mi.PackageUrl))
-                    return Fail(r, "NETWORK", "更新清单里的 url 必须是完整的 http:// 或 https:// 地址");
-
-                string expectSha = NormalizeSha256(mi.Sha256);
-                // 无摘要放行的唯一入口：GitHub 页面降级链路（API 被限流时页面上没有 sha256）。
-                // 条件是「必须是 github.com 直链」且「必须是 .exe」，两者缺一即按原策略拒绝。
-                bool unverified = expectSha == null && mi.Unverified &&
-                                  string.Equals(mi.Source, "github", StringComparison.Ordinal);
-                if (expectSha == null && !unverified)
-                {
-                    return Fail(r, "CHECKSUM_MISMATCH",
-                        string.Equals(mi.Source, "github", StringComparison.Ordinal)
-                            ? "该 Release 附件缺少 sha256 摘要，为防止装到被篡改的包已拒绝下载"
-                            : "更新清单缺少合法的 sha256（需 64 位十六进制），为防止装到被篡改的包已拒绝下载");
+            Reset(); cancelled=false;
+            var r=new UpdateResult();
+            var p=ReleaseFeed.Latest;
+            if(StudioInfo.Preview || !UpdateChecker.Usable(p) || !UpdateChecker.IsNewer(p.Version,HardwareBridge.CurrentVersion()))
+                return Fail(r,"VALIDATION_FAILED","请先检查更新，只有已签名的新版本可以下载");
+            string source=AppSettings.UpdateSource;
+            string dest=Path.Combine(UpdateDir,p.Name), part=dest+"."+Guid.NewGuid().ToString("N")+".part";
+            string failure="";
+            foreach(string platform in source=="auto"?ReleaseFeed.Sources:new string[]{source}) {
+                try {
+                    if(cancelled) break;
+                    ReleaseFeed.Transport=platform;
+                    log("下载 "+p.Name+" · "+platform,false);
+                    long bytes;
+                    DownloadOnce(ReleaseFeed.Package(platform,p),part,progress,out bytes);
+                    if(cancelled) break;
+                    if(new FileInfo(part).Length!=p.Size || !String.Equals(Sha256Hex(part,log),p.Sha256,StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("文件大小或 SHA-256 不匹配");
+                    if(cancelled) break;
+                    if(File.Exists(dest)) File.Delete(dest);
+                    File.Move(part,dest);
+                    _pendingPackage=dest;_pendingSha=p.Sha256;_pendingVersion=p.Version;
+                    r.Ok=true;r.PackagePath=dest;r.Sha256=p.Sha256;r.Version=p.Version;r.AssetName=p.Name;
+                    return r;
                 }
-                if (unverified)
-                {
-                    if (!IsGitHubDirectUrl(mi.PackageUrl))
-                        return Fail(r, "CHECKSUM_MISMATCH",
-                            "未获取到 GitHub 官方 sha256，且安装包地址不是 github.com 直链（可能是镜像或前缀代理），已拒绝下载");
-                    if (!mi.PackageUrl.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                        return Fail(r, "CHECKSUM_MISMATCH",
-                            "未获取到 GitHub 官方 sha256，且附件不是 .exe（无法做 PE 头校验），已拒绝下载");
-                    if (log != null)
-                        log("未获取到 GitHub 官方 sha256，已按直连 + PE 头校验放行（仅允许 github.com 直链）", true);
+                catch(Exception e) {
+                    failure=platform+" · "+ReleaseFeed.Reason(e);
+                    log(failure,true);
+                    if(cancelled) break;
+                    if(e is InvalidDataException) return Fail(r,"CHECKSUM_MISMATCH",failure+"，已停止安装");
                 }
-
-                string cur = HardwareBridge.CurrentVersion();
-                if (log != null)
-                {
-                    log("更新源: 当前 v" + cur + " / 最新 v" + mi.Version +
-                        (UpdateChecker.IsNewer(mi.Version, cur) ? "（有新版本）" : "（不比当前新，仍按更新源下载）"), false);
+                finally {
+                    active=null;
+                    if(File.Exists(part)) File.Delete(part);
                 }
-
-                string dir = UpdateDir;
-                if (string.IsNullOrEmpty(dir))
-                    return Fail(r, "INTERNAL", "更新目录不可用，请检查 ProgramData 写入权限");
-
-                string dest = Path.Combine(dir, SafeFileName(mi.PackageUrl, mi.Version));
-                string part = dest + ".part";
-                try { if (File.Exists(part)) File.Delete(part); }
-                catch (Exception ex) { if (log != null) log("清理上次残留失败（继续）: " + ex.Message, true); }
-
-                // 候选源：有加速前缀且是 GitHub 地址时先走前缀，失败回落直连。
-                // 两条路都只认「传输成功」，内容是否可信统一交给后面的 SHA-256 判定。
-                // 例外：无摘要放行时只能走 github.com 直链，不套前缀（镜像不在白名单里）。
-                string[] urls = unverified
-                    ? new string[] { mi.PackageUrl }
-                    : Candidates(mi.PackageUrl);
-                string lastErr = null;
-                long gotBytes = 0;
-                bool transferred = false;
-                for (int i = 0; i < urls.Length; i++)
-                {
-                    try
-                    {
-                        if (log != null)
-                            log("开始下载更新包（" + (i == 0 && urls.Length > 1 ? "加速前缀" : "直连") + "）: " + urls[i], false);
-                        DownloadOnce(urls[i], part, progress, out gotBytes);
-                        transferred = true;
-                        break;
-                    }
-                    catch (Exception ex)
-                    {
-                        lastErr = ex.Message;
-                        if (log != null) log("下载通道失败: " + ex.Message, true);
-                        try { if (File.Exists(part)) File.Delete(part); } catch { }
-                    }
-                }
-                if (!transferred)
-                    return Fail(r, "NETWORK", "更新包下载失败" + (string.IsNullOrEmpty(lastErr) ? "" : "：" + lastErr));
-
-                // 校验：这是唯一决定「能不能装」的地方，失败必须删文件
-                if (unverified)
-                {
-                    string why;
-                    if (!ValidateUnverifiedPackage(part, out why))
-                    {
-                        long badLen = 0;
-                        try { if (File.Exists(part)) badLen = new FileInfo(part).Length; } catch { }
-                        try { if (File.Exists(part)) File.Delete(part); } catch { }
-                        if (log != null)
-                            log("PE 头/体积校验不通过，已删除该文件（" + why + "，" + badLen + " 字节）", true);
-                        return Fail(r, "CHECKSUM_MISMATCH",
-                            "安装包校验不通过（未获取到 GitHub 官方 sha256，按直连 + PE 头校验）：" + why + "，已删除");
-                    }
-                    if (log != null)
-                        log("未获取到 GitHub 官方 sha256，已按直连 + PE 头校验放行（这不是哈希校验）", true);
-                }
-                else
-                {
-                    string actual = Sha256Hex(part, log);
-                    if (actual == null || !string.Equals(actual, expectSha, StringComparison.OrdinalIgnoreCase))
-                    {
-                        long badLen = 0;
-                        try { if (File.Exists(part)) badLen = new FileInfo(part).Length; } catch { }
-                        try { if (File.Exists(part)) File.Delete(part); } catch { }
-                        if (log != null)
-                            log("SHA-256 不匹配，已删除该文件（期望 " + expectSha + " / 实际 " +
-                                (actual == null ? "无法读取" : actual) + "，" + badLen + " 字节）", true);
-                        return Fail(r, "CHECKSUM_MISMATCH", "SHA-256 校验不通过，安装包已删除，拒绝安装");
-                    }
-                }
-
-                try
-                {
-                    if (File.Exists(dest)) File.Delete(dest);
-                    File.Move(part, dest);
-                }
-                catch (Exception ex)
-                {
-                    return Fail(r, "FILE_LOCKED", "保存安装包失败：" + ex.Message);
-                }
-
-                _pendingPackage = dest;
-                _pendingVersion = mi.Version;
-                _pendingSha = expectSha;
-                _pendingUnverified = unverified;
-
-                r.Ok = true;
-                r.PackagePath = dest;
-                r.AssetName = Path.GetFileName(dest);
-                r.Sha256 = expectSha;
-                // 回执措辞必须如实反映「没做哈希校验」，不能让用户以为验过 sha256
-                r.Message = unverified
-                    ? "更新包下载完成：未获取到 GitHub 官方 sha256，已按直连 + PE 头校验放行"
-                    : "更新包下载完成，SHA-256 校验通过";
-                if (log != null) log(r.Message + "（" + Mb(gotBytes) + "）→ " + dest, false);
-                return r;
             }
-            catch (Exception ex)
-            {
-                if (log != null) log("下载更新包异常: " + ex.Message, true);
-                return Fail(r, "INTERNAL", "下载更新包异常：" + ex.Message);
-            }
+            return Fail(r,cancelled?"CANCELLED":"NETWORK",cancelled?"已取消下载":"下载未完成，请换源重试。"+failure);
         }
 
-        private sealed class ManifestInfo
-        {
-            public string Version;
-            public string PackageUrl;
-            public string Sha256;
-            /// <summary>来源：github / manifest（只用于失败提示措辞）。</summary>
-            public string Source;
-            /// <summary>true = 来自 GitHub 页面降级链路，页面拿不到 sha256。</summary>
-            public bool Unverified;
-        }
-
-        /// <summary>
-        /// 取发布信息。GitHub 仓库直接读 Release（tag + 附件 + digest），
-        /// 其余地址仍按旧的文本/JSON 清单解析——两条路最终都归一成 ManifestInfo，
-        /// 后续「下载 + 校验 sha256」完全复用。
-        /// </summary>
-        private static ManifestInfo FetchManifest(string manifestUrl, Action<string, bool> log, out string error)
-        {
-            error = null;
-
-            string owner, repo;
-            if (UpdateChecker.TryParseGitHubRepo(manifestUrl, out owner, out repo))
-            {
-                UpdateChecker.ReleaseInfo info = UpdateChecker.Fetch(manifestUrl, log);
-                if (info == null)
-                {
-                    error = string.IsNullOrEmpty(UpdateChecker.LastError)
-                        ? "无法获取 GitHub Release 信息" : UpdateChecker.LastError;
-                    return null;
-                }
-
-                ManifestInfo gh = new ManifestInfo();
-                gh.Version = info.Version;
-                gh.PackageUrl = info.PackageUrl;
-                gh.Sha256 = info.Sha256;
-                gh.Source = "github";
-                gh.Unverified = info.Unverified;
-                return gh;
-            }
-
-            string[] urls = Candidates(manifestUrl);
-            string lastErr = null;
-            for (int i = 0; i < urls.Length; i++)
-            {
-                string body = FetchText(urls[i], log, out lastErr);
-                if (body == null) continue;
-                ManifestInfo mi = ParseManifest(body);
-                if (mi != null) return mi;
-                lastErr = "更新清单内容无法解析（可能被镜像替换成了错误页）";
-                if (log != null) log(lastErr + ": " + urls[i], true);
-            }
-            error = string.IsNullOrEmpty(lastErr) ? "无法获取更新信息" : lastErr;
-            return null;
-        }
-
-        /// <summary>清单解析：JSON 取 version/url/sha256；纯文本只取第一行版本号。</summary>
-        private static ManifestInfo ParseManifest(string body)
-        {
-            if (string.IsNullOrEmpty(body)) return null;
-            body = body.Trim();
-            // 记事本存出来的清单可能带 BOM，不剔掉会把 JSON 当成纯文本解析
-            if (body.Length > 0 && body[0] == '\uFEFF') body = body.Substring(1).Trim();
-            if (body.Length == 0) return null;
-
-            ManifestInfo mi = new ManifestInfo();
-            if (body[0] == '{')
-            {
-                mi.Version = Clean(ExtractJsonValue(body, "version"));
-                mi.PackageUrl = Clean(ExtractJsonValue(body, "url"));
-                mi.Sha256 = Clean(ExtractJsonValue(body, "sha256"));
-                return mi;
-            }
-
-            int nl = body.IndexOf('\n');
-            string line = (nl > 0 ? body.Substring(0, nl) : body).Trim();
-            if (!Regex.IsMatch(line, @"^[vV]?\d+(\.\d+){1,3}$")) return null;
-            mi.Version = line.TrimStart('v', 'V');
-            return mi;
-        }
-
-        private static string ExtractJsonValue(string json, string key)
-        {
-            string pat = "\"" + key + "\"";
-            int i = json.IndexOf(pat, StringComparison.OrdinalIgnoreCase);
-            if (i < 0) return null;
-            i = json.IndexOf(':', i + pat.Length);
-            if (i < 0) return null;
-            i++;
-            while (i < json.Length && char.IsWhiteSpace(json[i])) i++;
-            if (i >= json.Length) return null;
-
-            if (json[i] == '"')
-            {
-                // 清单里的 url / 哈希不会带转义字符，遇到下一个引号即视为结束
-                int end = json.IndexOf('"', i + 1);
-                if (end < 0) return null;
-                return json.Substring(i + 1, end - i - 1);
-            }
-            int start = i;
-            while (i < json.Length && json[i] != ',' && json[i] != '}' &&
-                   json[i] != '\r' && json[i] != '\n') i++;
-            return json.Substring(start, i - start).Trim();
-        }
-
-        private static string FetchText(string url, Action<string, bool> log, out string error)
-        {
-            error = null;
-            try
-            {
-                // .NET Framework 默认可能协商到 TLS1.0，GitHub 只收 1.2+
-                try
-                {
-                    ServicePointManager.SecurityProtocol =
-                        SecurityProtocolType.Tls12 | SecurityProtocolType.Tls11;
-                }
-                catch { }
-
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
-                req.UserAgent = "Mozilla/5.0 HX-Studio";
-                req.Timeout = 20000;
-                req.ReadWriteTimeout = 20000;
-                req.AllowAutoRedirect = true;
-                string proxyDesc;
-                req.Proxy = DlssPack.ResolveProxy(out proxyDesc);
-
-                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
-                using (Stream s = resp.GetResponseStream())
-                using (StreamReader reader = new StreamReader(s, Encoding.UTF8, true))
-                {
-                    return reader.ReadToEnd();
-                }
-            }
-            catch (Exception ex)
-            {
-                error = "获取更新清单失败：" + ex.Message;
-                if (log != null) log(error, true);
-                return null;
-            }
-        }
-
-        /// <summary>
-        /// 单通道流式下载到 .part。流式是为了拿得到进度；
-        /// ReadWriteTimeout 设短一些，镜像静默掐断时才能尽快换下一个源。
-        /// </summary>
         private static void DownloadOnce(string url, string part, Action<int, long, long> progress,
                                          out long totalBytes)
         {
             totalBytes = 0;
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
             req.UserAgent = "Mozilla/5.0 HX-Studio";
-            req.Timeout = 30000;
+            active=req;
+            if(cancelled) throw new OperationCanceledException();
+            req.Timeout = 15000;
             req.ReadWriteTimeout = 30000;
             req.AllowAutoRedirect = true;
             string proxyDesc;
@@ -438,7 +118,10 @@ namespace CMP90HXToolbox
 
             using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
             {
+                if(resp.ResponseUri.Scheme!="https" || resp.ContentType.StartsWith("text/",StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("该平台未提供公开下载");
                 total = resp.ContentLength;
+                if(total>0 && total!=ReleaseFeed.Latest.Size) throw new InvalidDataException("文件大小与签名清单不符");
                 totalBytes = total < 0 ? 0 : total;
 
                 using (Stream ns = resp.GetResponseStream())
@@ -447,6 +130,8 @@ namespace CMP90HXToolbox
                     int n;
                     while ((n = ns.Read(buf, 0, buf.Length)) > 0)
                     {
+                        if(cancelled) throw new OperationCanceledException();
+                        if(read+n>ReleaseFeed.Latest.Size) throw new InvalidDataException("超过预期体积");
                         fs.Write(buf, 0, n);
                         read += n;
 
@@ -493,7 +178,7 @@ namespace CMP90HXToolbox
             UpdateResult r = new UpdateResult();
             try
             {
-                if (string.IsNullOrEmpty(_pendingPackage) || !File.Exists(_pendingPackage))
+                if (StudioInfo.Preview || !HasVerifiedPackage)
                     return Fail(r, "FILE_LOCKED", "请先下载更新包");
 
                 string exe = CurrentExePath(log);
@@ -514,20 +199,6 @@ namespace CMP90HXToolbox
                 if (!inside)
                     return Fail(r, "INTERNAL", "安装包不在更新目录内，已中止（安全检查）");
 
-                // 落地后又被人换过的包同样不能放行：
-                // 有摘要的再算一次哈希；无摘要放行的包退回 PE 头 + 体积复核。
-                if (_pendingUnverified)
-                {
-                    string why;
-                    if (!ValidateUnverifiedPackage(_pendingPackage, out why))
-                    {
-                        try { File.Delete(_pendingPackage); } catch { }
-                        _pendingPackage = null;
-                        return Fail(r, "CHECKSUM_MISMATCH",
-                            "安装包在下载后复核失败（未获取到 GitHub 官方 sha256，按直连 + PE 头校验）：" + why + "，已删除，请重新下载");
-                    }
-                }
-                else
                 {
                     string again = Sha256Hex(_pendingPackage, log);
                     if (again == null || !string.Equals(again, _pendingSha, StringComparison.OrdinalIgnoreCase))
@@ -602,7 +273,7 @@ namespace CMP90HXToolbox
 
                 // 只能应用一次：脚本已经把包拷走了，再点一次没有意义
                 _pendingPackage = null;
-                _pendingUnverified = false;
+
                 return r;
             }
             catch (Exception ex)
@@ -620,6 +291,11 @@ namespace CMP90HXToolbox
         /// 覆盖采用「先 copy 成 .new 再 move 改名」：同目录改名是原子的，
         /// 中途断电/杀软拦截不会留下一个被截断的主程序。
         /// </summary>
+        internal static void ConfirmStartup()
+        {
+            foreach(string arg in Environment.GetCommandLineArgs()) if(Regex.IsMatch(arg,@"^--update-ready=[a-f0-9]{32}$"))
+                File.WriteAllText(Path.Combine(UpdateDir,"ready-"+arg.Substring(15)+"-"+HardwareBridge.CurrentVersion()),"ok");
+        }
         private static string WriteScript(string package, string exe, string bak)
         {
             string dir = UpdateDir;
@@ -671,6 +347,7 @@ namespace CMP90HXToolbox
             sb.AppendLine("");
 
             // 2) 覆盖。copy 可能被杀软/占用拖住，重试 30 次
+            sb.AppendLine(":swap");
             sb.AppendLine("rem [2] replace exe: copy to .new then atomic rename");
             sb.AppendLine("set /a TRYN=0");
             sb.AppendLine(":swaploop");
@@ -685,17 +362,18 @@ namespace CMP90HXToolbox
             sb.AppendLine("goto :swaploop");
             sb.AppendLine("");
 
-            // 3) 启动并确认进程真的起来了：起不来说明新包是坏的
-            sb.AppendLine("rem [3] start new exe and verify it stays alive");
+            // 由新进程在页面确实就绪时回报本次更新编号和版本。
+            pendingKey=Guid.NewGuid().ToString("N");
+            string marker=Path.Combine(dir,"ready-"+pendingKey+"-"+_pendingVersion);
             sb.AppendLine(":launch");
             sb.AppendLine("cd /d \"%EXEDIR%\"");
-            sb.AppendLine("start \"\" \"%EXE%\"");
-            sb.AppendLine("ping -n 7 127.0.0.1 >nul");
-            sb.AppendLine("tasklist /FI \"IMAGENAME eq %IMG%\" /NH 2>nul | find /I \"%IMG%\" >nul");
-            sb.AppendLine("if errorlevel 1 goto :rollback");
-            sb.AppendLine("goto :done");
-            sb.AppendLine("");
-
+            sb.AppendLine("start \"\" \"%EXE%\" --update-ready="+pendingKey);
+            sb.AppendLine("set /a HEALTH=0");
+            sb.AppendLine(":health");
+            sb.AppendLine("if exist \""+Q(marker)+"\" goto :done");
+            sb.AppendLine("ping -n 2 127.0.0.1 >nul");
+            sb.AppendLine("set /a HEALTH+=1");
+            sb.AppendLine("if %HEALTH% LSS 40 goto :health");
             // 4) 回滚：覆盖失败或新程序起不来，都用备份还原并重新拉起
             sb.AppendLine("rem [4] rollback from .bak");
             sb.AppendLine(":rollback");
@@ -717,6 +395,7 @@ namespace CMP90HXToolbox
 
             // 5) 清理：临时 .new 与脚本自身（del 必须放最后，删掉后 cmd 读不到后续行）
             sb.AppendLine(":done");
+            sb.AppendLine("del /f /q \""+Q(marker)+"\" >nul 2>nul");
             sb.AppendLine("del /f /q \"%EXE%.new\" >nul 2>nul");
             sb.AppendLine("del /f /q \"%~f0\" >nul 2>nul");
 
@@ -777,140 +456,6 @@ namespace CMP90HXToolbox
             return null;
         }
 
-        /// <summary>候选下载地址：有加速前缀且目标是 GitHub 时先走前缀，再回落直连。</summary>
-        private static string[] Candidates(string url)
-        {
-            string prefix = null;
-            try
-            {
-                AppSettings.Load();
-                prefix = AppSettings.DownloadProxy;
-            }
-            catch (Exception ex)
-            {
-                LogLine("读取加速前缀失败: " + ex.Message, true);
-            }
-
-            if (!string.IsNullOrEmpty(prefix) &&
-                url.StartsWith("https://github.com", StringComparison.OrdinalIgnoreCase))
-            {
-                string p = prefix.Trim();
-                if (p.Length > 0)
-                {
-                    p = p.TrimEnd('/') + "/";
-                    return new string[] { p + url, url };
-                }
-            }
-
-            // 更新检查阶段可能已经把前缀拼进 PackageUrl（UpdateChecker.WithProxy），
-            // 这里补回直连候选，镜像挂了还能自动回落。
-            if (!string.IsNullOrEmpty(prefix))
-            {
-                string p = prefix.Trim().TrimEnd('/') + "/";
-                if (p.Length > 1 && url.StartsWith(p, StringComparison.OrdinalIgnoreCase))
-                {
-                    string direct = url.Substring(p.Length);
-                    if (direct.StartsWith("https://github.com", StringComparison.OrdinalIgnoreCase))
-                        return new string[] { url, direct };
-                }
-            }
-            return new string[] { url };
-        }
-
-        private static bool IsHttpUrl(string url)
-        {
-            return url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-                   url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
-        }
-
-        /// <summary>
-        /// 无摘要放行的最低门槛：只认 https://github.com/... 的 releases 下载直链。
-        /// 镜像、前缀代理（github.com 出现在路径而不是主机名）、github.com 上的任意路径全部拒绝。
-        /// </summary>
-        private static bool IsGitHubDirectUrl(string url)
-        {
-            if (string.IsNullOrEmpty(url)) return false;
-
-            Uri u;
-            if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out u)) return false;
-            if (!string.Equals(u.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
-            if (!string.Equals(u.Host, "github.com", StringComparison.OrdinalIgnoreCase)) return false;
-            if (!u.IsDefaultPort) return false;
-            return u.AbsolutePath.IndexOf("/releases/download/", StringComparison.Ordinal) >= 0;
-        }
-
-        /// <summary>
-        /// 页面降级（拿不到官方 sha256）时的替代校验，只能证明「像个 exe」，
-        /// 不能证明「就是发布者那个 exe」——所以日志与回执必须如实写明未做哈希校验：
-        ///   1) 体积必须大于 5 MB（GitHub 的错误页/登录页只有几十 KB）；
-        ///   2) 文件头必须是 MZ（有效 PE）。
-        /// </summary>
-        private static bool ValidateUnverifiedPackage(string path, out string error)
-        {
-            error = null;
-
-            long len = 0;
-            try { len = new FileInfo(path).Length; }
-            catch (Exception ex) { error = "读取安装包大小失败：" + ex.Message; return false; }
-
-            const long MinSize = 5L * 1024 * 1024;
-            if (len <= MinSize)
-            {
-                error = "体积仅 " + Mb(len) + "（要求大于 5 MB）";
-                return false;
-            }
-
-            try
-            {
-                byte[] head = new byte[2];
-                using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
-                {
-                    if (fs.Read(head, 0, 2) < 2)
-                    {
-                        error = "文件过短，读不到 PE 头";
-                        return false;
-                    }
-                }
-                if (head[0] != (byte)'M' || head[1] != (byte)'Z')
-                {
-                    error = "文件头不是 MZ，不是有效的 PE 文件";
-                    return false;
-                }
-            }
-            catch (Exception ex)
-            {
-                error = "读取 PE 头失败：" + ex.Message;
-                return false;
-            }
-            return true;
-        }
-
-        /// <summary>从下载地址里取文件名；取不到就用版本号兜底，绝不把 URL 当文件名。</summary>
-        private static string SafeFileName(string url, string version)
-        {
-            try
-            {
-                string pathPart = url;
-                int q = pathPart.IndexOf('?');
-                if (q >= 0) pathPart = pathPart.Substring(0, q);
-                int slash = pathPart.LastIndexOf('/');
-                string name = slash >= 0 && slash < pathPart.Length - 1
-                    ? pathPart.Substring(slash + 1) : null;
-                if (!string.IsNullOrEmpty(name))
-                {
-                    name = Uri.UnescapeDataString(name);
-                    char[] bad = Path.GetInvalidFileNameChars();
-                    for (int i = 0; i < bad.Length; i++) name = name.Replace(bad[i], '_');
-                    if (name.Length > 0 && name.IndexOf('.') > 0) return name;
-                }
-            }
-            catch (Exception ex)
-            {
-                LogLine("解析安装包文件名失败，改用版本号命名: " + ex.Message, true);
-            }
-            return "hx-update-" + (string.IsNullOrEmpty(version) ? "latest" : version) + ".exe";
-        }
-
         private static string Sha256Hex(string path, Action<string, bool> log)
         {
             try
@@ -929,27 +474,6 @@ namespace CMP90HXToolbox
                 if (log != null) log("计算 SHA-256 失败: " + ex.Message, true);
                 return null;
             }
-        }
-
-        /// <summary>规整哈希；非法（长度/字符集不对）返回 null，调用方据此拒绝下载。</summary>
-        private static string NormalizeSha256(string s)
-        {
-            if (string.IsNullOrEmpty(s)) return null;
-            s = s.Trim();
-            if (s.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) s = s.Substring(7).Trim();
-            if (s.Length != 64) return null;
-            for (int i = 0; i < s.Length; i++)
-            {
-                char c = s[i];
-                bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
-                if (!hex) return null;
-            }
-            return s.ToLowerInvariant();
-        }
-
-        private static string Clean(string s)
-        {
-            return s == null ? null : s.Trim();
         }
 
         private static string Mb(long bytes)

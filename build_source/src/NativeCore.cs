@@ -24,6 +24,11 @@ namespace CMP90HXToolbox
         public static string GetDataDirectory()
         {
             if (!string.IsNullOrEmpty(_customDataDir)) return _customDataDir;
+            if (StudioInfo.Preview) {
+                string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"90HX-Studio-Preview");
+                Directory.CreateDirectory(path);
+                return _customDataDir=path;
+            }
 
             try
             {
@@ -85,87 +90,20 @@ namespace CMP90HXToolbox
 
         public static byte[] GetPackagedResource(string fileName)
         {
-            Stream inStream = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("assets.zip");
-
-            if (inStream == null)
-            {
-                string asmLoc = typeof(NativeCore).Assembly.Location;
-                string asmDir = string.IsNullOrEmpty(asmLoc) ? "" : Path.GetDirectoryName(asmLoc);
-                string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-
-                string[] candidates = new string[] {
-                    Path.Combine(asmDir ?? "", "assets.zip"),
-                    Path.Combine(baseDir ?? "", "assets.zip"),
-                    @"D:\app\assets.zip"
-                };
-
-                foreach (var c in candidates)
-                {
-                    if (!string.IsNullOrEmpty(c) && File.Exists(c))
-                    {
-                        inStream = File.OpenRead(c);
-                        break;
-                    }
-                }
-            }
-
-            if (inStream == null)
-            {
-                throw new FileNotFoundException("未找到内置资源包 assets.zip，请确认程序完整性。");
-            }
-
-            using (inStream)
-            using (var archive = new ZipArchive(inStream, ZipArchiveMode.Read))
-            {
-                ZipArchiveEntry targetEntry = archive.GetEntry(fileName);
-                if (targetEntry == null)
-                {
-                    string pureName = Path.GetFileName(fileName);
-                    foreach (var entry in archive.Entries)
-                    {
-                        if (entry.Name.Equals(pureName, StringComparison.OrdinalIgnoreCase) ||
-                            entry.FullName.EndsWith("/" + pureName, StringComparison.OrdinalIgnoreCase))
-                        {
-                            targetEntry = entry;
-                            break;
-                        }
-                    }
-                }
-
-                if (targetEntry == null)
-                    throw new FileNotFoundException("组件未在资源包中登记: " + fileName);
-
-                using (var entryStream = targetEntry.Open())
-                using (var outMs = new MemoryStream())
-                {
-                    entryStream.CopyTo(outMs);
-                    return outMs.ToArray();
-                }
+            if(!StudioInfo.FirmwareAvailable("90HX") ||
+               (fileName!="mode1/NVPermissiveCompat.efi" && fileName!="mode2/Shell.efi" && fileName!="mode2/NVPermissiveEFI.efi"))
+                throw new FileNotFoundException("无可用的已核验组件。");
+            using(var input=typeof(NativeCore).Assembly.GetManifestResourceStream(fileName))
+            using(var output=new MemoryStream()) {
+                input.CopyTo(output);
+                return output.ToArray();
             }
         }
 
-        /// <summary>打开内置资源包流（嵌入资源优先，其次磁盘同目录）。调用方负责释放。</summary>
+        // 仅使用编译时已核对哈希的内嵌包，禁止从当前目录或开发机目录补载。
         private static Stream OpenAssetsStream()
         {
-            Stream inStream = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("assets.zip");
-            if (inStream != null) return inStream;
-
-            string asmLoc = typeof(NativeCore).Assembly.Location;
-            string asmDir = string.IsNullOrEmpty(asmLoc) ? "" : Path.GetDirectoryName(asmLoc);
-            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-
-            string[] candidates = new string[] {
-                Path.Combine(asmDir ?? "", "assets.zip"),
-                Path.Combine(baseDir ?? "", "assets.zip"),
-                @"D:\app\assets.zip"
-            };
-
-            for (int i = 0; i < candidates.Length; i++)
-            {
-                if (!string.IsNullOrEmpty(candidates[i]) && File.Exists(candidates[i]))
-                    return File.OpenRead(candidates[i]);
-            }
-            return null;
+            return System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("assets.zip");
         }
 
         /// <summary>列出资源包内指定前缀下的全部条目路径。</summary>
@@ -235,59 +173,6 @@ namespace CMP90HXToolbox
         }
 
         #region 显卡型号修改
-
-        public static string EnsureToolkitExtracted(string toolkitKey)
-        {
-            try
-            {
-                string baseDir = Path.Combine(GetDataDirectory(), "toolkit", toolkitKey);
-                Directory.CreateDirectory(baseDir);
-
-                string[] files;
-                if (toolkitKey == "40hx")
-                {
-                    files = new string[] {
-                        "files/40HXUNLK.EFI", "files/WinRing0x64.sys",
-                        "40HXUNLK.EFI", "WinRing0x64.sys", "ThrottleStop.sys",
-                        "manual_install.bat", "manual_uninstall.bat",
-                        "40HXInstaller.exe", "40HXCheck.exe", "40HXUninstaller.exe", "README.md",
-                        "EFI应急修复指南.md",
-                        "gen2/40hx_gen2_byovd.py",
-                        "gen2/drivers/ThrottleStop.sys", "gen2/drivers/WinRing0x64.sys"
-                    };
-                }
-                else if (toolkitKey == "50hx")
-                {
-                    // 50HX 安装器硬编码从自己目录的 drivers\ 下加载驱动，WinRing0x64.sys 必须在该子目录
-                    files = new string[] {
-                        "50HXInstaller.exe", "50HXCheck.exe", "50HXUninstaller.exe",
-                        "50HXUNLK.EFI", "WinRing0x64.sys",
-                        "drivers/WinRing0x64.sys", "drivers/ThrottleStop.sys"
-                    };
-                }
-                else
-                {
-                    files = new string[] { "Setup_CMP30HX_WindowsAIO.bat", "Setup_ReBar_CMP30HX.bat", "README_ZH.md" };
-                }
-
-                foreach (var f in files)
-                {
-                    try
-                    {
-                        string target = Path.Combine(baseDir, f.Replace('/', '\\'));
-                        if (File.Exists(target)) continue;
-                        byte[] data = GetPackagedResource(toolkitKey + "/" + f);
-                        string dir = Path.GetDirectoryName(target);
-                        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                        File.WriteAllBytes(target, data);
-                    }
-                    catch { }
-                }
-                return baseDir;
-            }
-            catch { }
-            return null;
-        }
 
         // ================= DLSS 5 神经渲染（DLSS Unlocked 社区解锁包）=================
 
@@ -627,313 +512,15 @@ namespace CMP90HXToolbox
             }
         }
 
-        /// <summary>启动工具包里的可执行文件，自动提权并以工具目录为工作目录。</summary>
-        public static bool LaunchToolkitApp(string toolkitKey, string exeName, Action<string, bool> log)
-        {
-            try
-            {
-                string dir = EnsureToolkitExtracted(toolkitKey);
-                if (string.IsNullOrEmpty(dir))
-                {
-                    log("工具包解压失败，请确认程序完整性", true);
-                    return false;
-                }
-
-                string exe = Path.Combine(dir, exeName);
-                if (!File.Exists(exe))
-                {
-                    log("工具包缺少 " + exeName, true);
-                    return false;
-                }
-
-                ProcessStartInfo psi = new ProcessStartInfo(exe);
-                psi.UseShellExecute = true;
-                psi.WorkingDirectory = dir;
-                psi.Verb = "runas";
-                Process.Start(psi);
-                log("已启动 " + exeName + "（" + dir + "）", false);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                log("启动 " + exeName + " 失败: " + ex.Message, true);
-                return false;
-            }
-        }
-
-        /// <summary>打开工具包所在目录。</summary>
-        public static bool OpenToolkitFolder(string toolkitKey, Action<string, bool> log)
-        {
-            try
-            {
-                string dir = EnsureToolkitExtracted(toolkitKey);
-                if (string.IsNullOrEmpty(dir)) return false;
-                Process.Start("explorer.exe", "\"" + dir + "\"");
-                return true;
-            }
-            catch (Exception ex)
-            {
-                log("打开工具目录失败: " + ex.Message, true);
-                return false;
-            }
-        }
-
         /// <summary>兼容旧调用：默认伪装为 RTX 3080。</summary>
         public static Task<bool> ApplyGpuRenameTo3080Async(Action<string, bool> log)
         {
             return ApplyGpuRenameAsync("NVIDIA GeForce RTX 3080", log);
         }
 
-        public static Task<bool> ApplyGpuRenameAsync(string targetName, Action<string, bool> log)
+        public static Task<bool> ApplyGpuRenameAsync(string targetName, Action<string,bool> log)
         {
-            return Task.Factory.StartNew(() =>
-            {
-                try
-                {
-                    log("正在检索显卡设备驱动类 (Class)...", false);
-                    string classRoot = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
-                    string targetSubKey = "0001";
-                    string activeInfName = "oem32.inf";
-                    // 记录实际命中的驱动描述，40HX/50HX 的 desc 和 90HX 不同，
-                    // 后面 patch INF 和 nvApp 配置要用它，不能写死 90HX 的字符串
-                    string matchedDesc = null;
-
-                    using (var key = Registry.LocalMachine.OpenSubKey(classRoot, false))
-                    {
-                        if (key != null)
-                        {
-                            foreach (var sub in key.GetSubKeyNames())
-                            {
-                                if (sub.Length != 4) continue;
-                                using (var sk = key.OpenSubKey(sub, false))
-                                {
-                                    if (sk == null) continue;
-                                    var matchId = Convert.ToString(sk.GetValue("MatchingDeviceId") ?? "");
-                                    var desc = Convert.ToString(sk.GetValue("DriverDesc") ?? "");
-                                    var inf = Convert.ToString(sk.GetValue("InfPath") ?? "");
-                                    if (matchId.IndexOf("220D", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                        desc.IndexOf("90HX", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                        desc.IndexOf("CMP", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                        desc.IndexOf("GeForce", StringComparison.OrdinalIgnoreCase) >= 0)
-                                    {
-                                        targetSubKey = sub;
-                                        matchedDesc = desc;
-                                        if (!string.IsNullOrEmpty(inf)) activeInfName = inf;
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    log("定位到当前显卡驱动项: " + targetSubKey + " (INF: " + activeInfName + ")", false);
-
-                    string targetClassPath = classRoot + "\\" + targetSubKey;
-                    try
-                    {
-                        string backupDir = GetBackupDirectory();
-                        string classBackup = Path.Combine(backupDir, "backup_class.reg");
-                        if (!File.Exists(classBackup))
-                        {
-                            var psiExport = new ProcessStartInfo
-                            {
-                                FileName = "reg.exe",
-                                Arguments = "export \"HKLM\\" + targetClassPath + "\" \"" + classBackup + "\" /y",
-                                CreateNoWindow = true,
-                                UseShellExecute = false
-                            };
-                            using (var p = Process.Start(psiExport)) p.WaitForExit(2000);
-                        }
-                    }
-                    catch { }
-
-                    using (var sk = Registry.LocalMachine.OpenSubKey(targetClassPath, true))
-                    {
-                        if (sk != null)
-                        {
-                            sk.SetValue("DriverDesc", targetName, RegistryValueKind.String);
-                            sk.SetValue("HardwareInformation.AdapterString", targetName, RegistryValueKind.String);
-                            sk.SetValue("HardwareInformation.ChipType", targetName, RegistryValueKind.String);
-
-                            sk.SetValue("AdapterType", 1, RegistryValueKind.DWord);
-                            sk.SetValue("EnableMsHybrid", 1, RegistryValueKind.DWord);
-                            sk.SetValue("RMDisableTcc", 1, RegistryValueKind.DWord);
-                            sk.SetValue("D3DMappingLayerEnable", 1, RegistryValueKind.DWord);
-                            log("已更新系统驱动类描述为 " + targetName + " 并激活 WDDM/MsHybrid 3D 图形加速", false);
-                        }
-                    }
-
-                    try
-                    {
-                        string videoRoot = @"SYSTEM\CurrentControlSet\Control\Video";
-                        using (var vKey = Registry.LocalMachine.OpenSubKey(videoRoot, false))
-                        {
-                            if (vKey != null)
-                            {
-                                foreach (var guid in vKey.GetSubKeyNames())
-                                {
-                                    using (var gk = vKey.OpenSubKey(guid, false))
-                                    {
-                                        if (gk == null) continue;
-                                        foreach (var num in gk.GetSubKeyNames())
-                                        {
-                                            try
-                                            {
-                                                using (var nk = gk.OpenSubKey(num, true))
-                                                {
-                                                    if (nk == null) continue;
-                                                    var drv = Convert.ToString(nk.GetValue("Driver") ?? "");
-                                                    if (drv.IndexOf(targetSubKey, StringComparison.OrdinalIgnoreCase) >= 0)
-                                                    {
-                                                        nk.SetValue("DeviceDesc", targetName, RegistryValueKind.String);
-                                                    }
-                                                }
-                                            }
-                                            catch { }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        log("已更新 Control\\Video 显卡服务项描述", false);
-                    }
-                    catch (Exception exVid)
-                    {
-                        log("更新 Control\\Video 提示: " + exVid.Message, false);
-                    }
-
-                    try
-                    {
-                        string enumPciRoot = @"SYSTEM\CurrentControlSet\Enum\PCI";
-                        using (var epKey = Registry.LocalMachine.OpenSubKey(enumPciRoot, false))
-                        {
-                            if (epKey != null)
-                            {
-                                foreach (var dev in epKey.GetSubKeyNames())
-                                {
-                                    if (IsCmpDevId(dev))
-                                    {
-                                        using (var dk = epKey.OpenSubKey(dev, false))
-                                        {
-                                            if (dk != null)
-                                            {
-                                                foreach (var inst in dk.GetSubKeyNames())
-                                                {
-                                                    try
-                                                    {
-                                                        using (var ik = dk.OpenSubKey(inst, true))
-                                                        {
-                                                            if (ik != null)
-                                                            {
-                                                                ik.SetValue("FriendlyName", targetName, RegistryValueKind.String);
-                                                                ik.SetValue("DeviceDesc", targetName, RegistryValueKind.String);
-                                                                log("已更新设备管理器友好名称: " + inst, false);
-                                                            }
-                                                        }
-                                                    }
-                                                    catch (Exception exInst)
-                                                    {
-                                                        log("设备管理器实例 " + inst + " 更新提示 (系统只读保护已跳过): " + exInst.Message, false);
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    catch (Exception exPci)
-                    {
-                        log("扫描 Enum\\PCI 提示: " + exPci.Message, false);
-                    }
-
-                    try
-                    {
-                        using (var dxKey = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\DirectX", true))
-                        {
-                            if (dxKey != null)
-                            {
-                                foreach (var sub in dxKey.GetSubKeyNames())
-                                {
-                                    using (var sk = dxKey.OpenSubKey(sub, true))
-                                    {
-                                        if (sk == null) continue;
-                                        var desc = Convert.ToString(sk.GetValue("Description") ?? "");
-                                        var devId = Convert.ToInt32(sk.GetValue("DeviceId") ?? 0);
-                                        if (IsCmpDevId(desc) || devId == 8717)
-                                        {
-                                            sk.SetValue("Description", targetName, RegistryValueKind.String);
-                                            log("已更新 DirectX 适配器描述: " + sub, false);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    catch (Exception exDx)
-                    {
-                        log("更新 DirectX 缓存提示: " + exDx.Message, false);
-                    }
-
-                    try
-                    {
-                        const string nvVideoKey = @"SYSTEM\CurrentControlSet\Services\nvlddmkm\Video";
-                        using (var nvKey = Registry.LocalMachine.OpenSubKey(nvVideoKey, true))
-                        {
-                            if (nvKey != null)
-                            {
-                                nvKey.SetValue("DeviceDesc", targetName, RegistryValueKind.String);
-                                log("已更新 nvlddmkm 底层驱动服务配置为 " + targetName, false);
-                            }
-                        }
-                    }
-                    catch (Exception exNv)
-                    {
-                        log("更新 nvlddmkm 服务 Video 提示: " + exNv.Message, false);
-                    }
-
-                    // 核心修复：纯注册表与 WDDM 3D 加速属性伪装，绝对不修改系统 INF 与 DriverStore 文件，保留完整 .cat 签名哈希，彻底杜绝设备消失
-                    string sysInf = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF", activeInfName);
-                    string sysInfBak = sysInf + ".bak";
-                    if (File.Exists(sysInfBak))
-                    {
-                        try
-                        {
-                            File.Copy(sysInfBak, sysInf, true);
-                            log("已检测并恢复受影响的 INF 驱动文件，数字签名安全编录 (.cat) 100% 保持有效", false);
-                        }
-                        catch { }
-                    }
-
-                    UpdateNvAppShimJson(matchedDesc == null ? "NVIDIA CMP 90HX" : matchedDesc, targetName, log);
-
-                    try
-                    {
-                        foreach (var p in Process.GetProcessesByName("NVIDIA App"))
-                        {
-                            try { p.Kill(); p.WaitForExit(1000); } catch { }
-                        }
-                    }
-                    catch { }
-
-                    try
-                    {
-                        KillProcesses(new string[] { "dwm" });
-                        System.Threading.Thread.Sleep(500);
-                        log("已软重启 DWM 显示服务，新显卡名称立即生效。", false);
-                    }
-                    catch { }
-
-                    log("显卡型号深度修改完成 (已设置为 " + targetName + ")。", false);
-                    return true;
-                }
-                catch (Exception ex)
-                {
-                    log("修改显卡型号出错: " + ex.Message, true);
-                    return false;
-                }
-            });
+            return Task.FromResult(false); // 未指明目标的旧调用不允许写驱动。
         }
 
         // —— 省电参数统一变量（避免硬编码散落）——
@@ -945,289 +532,17 @@ namespace CMP90HXToolbox
         private const int IdlePollMs = 2000;               // 轮询间隔
         private const int IdleSwitchCooldownSec = 10;      // 切换最小间隔（防抖）
 
-        /// <summary>判断字符串里是否含任意 CMP 卡的 PCI Device ID（90HX 220D / 40HX 1F0B,21C4 / 50HX 1E09）。</summary>
-        private static bool IsCmpDevId(string value)
-        {
-            if (string.IsNullOrEmpty(value)) return false;
-            return value.IndexOf("220D", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   value.IndexOf("1F0B", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   value.IndexOf("21C4", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   value.IndexOf("1E09", StringComparison.OrdinalIgnoreCase) >= 0;
-        }
 
         public static Task<bool> RestoreGpuTo90hxAsync(Action<string, bool> log)
         {
-            return RestoreMiningGpuByNameAsync(null, log);
+            return Task.FromResult(false);
         }
-
-        public static Task<bool> RestoreMiningGpuByNameAsync(InstalledMiningGpu targetGpu, Action<string, bool> log)
+        public static Task<bool> RestoreMiningGpuByNameAsync(InstalledMiningGpu gpu,Action<string,bool> log)
         {
-            return Task.Factory.StartNew(() =>
-            {
-                try
-                {
-                    log("正在还原显卡官方出厂设置与驱动类描述...", false);
-                    string classRoot = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
-                    string targetSubKey = targetGpu != null ? targetGpu.ClassSubKey : "0001";
-                    string activeInfName = "oem32.inf";
-
-                    string restoreName = "NVIDIA CMP 90HX (RainCandy Technology)";
-                    string restoreBase = "NVIDIA CMP 90HX";
-                    string restoreDev = "220d";
-
-                    using (var key = Registry.LocalMachine.OpenSubKey(classRoot, false))
-                    {
-                        if (key != null)
-                        {
-                            foreach (var sub in key.GetSubKeyNames())
-                            {
-                                if (sub.Length != 4) continue;
-                                if (targetGpu != null && !string.Equals(sub, targetGpu.ClassSubKey, StringComparison.OrdinalIgnoreCase)) continue;
-
-                                using (var sk = key.OpenSubKey(sub, false))
-                                {
-                                    if (sk == null) continue;
-                                    var matchId = Convert.ToString(sk.GetValue("MatchingDeviceId") ?? "");
-                                    var desc = Convert.ToString(sk.GetValue("DriverDesc") ?? "");
-                                    var inf = Convert.ToString(sk.GetValue("InfPath") ?? "");
-                                    bool isCmp = targetGpu != null ||
-                                                 matchId.IndexOf("220D", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 matchId.IndexOf("1F0B", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 matchId.IndexOf("21C4", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 matchId.IndexOf("1E09", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 matchId.IndexOf("2189", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 matchId.IndexOf("248A", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 desc.IndexOf("CMP", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 (desc.IndexOf("GeForce", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                                                  matchId.IndexOf("10DE", StringComparison.OrdinalIgnoreCase) >= 0);
-
-                                    if (isCmp)
-                                    {
-                                        targetSubKey = sub;
-                                        if (!string.IsNullOrEmpty(inf)) activeInfName = inf;
-
-                                        if (matchId.IndexOf("1F0B", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                            matchId.IndexOf("21C4", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                            desc.IndexOf("40HX", StringComparison.OrdinalIgnoreCase) >= 0)
-                                        {
-                                            restoreName = "NVIDIA CMP 40HX";
-                                            restoreBase = "NVIDIA CMP 40HX";
-                                            restoreDev = "1f0b";
-                                        }
-                                        else if (matchId.IndexOf("1E09", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 desc.IndexOf("50HX", StringComparison.OrdinalIgnoreCase) >= 0)
-                                        {
-                                            restoreName = "NVIDIA CMP 50HX";
-                                            restoreBase = "NVIDIA CMP 50HX";
-                                            restoreDev = "1e09";
-                                        }
-                                        else if (matchId.IndexOf("2189", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 desc.IndexOf("30HX", StringComparison.OrdinalIgnoreCase) >= 0)
-                                        {
-                                            restoreName = "NVIDIA CMP 30HX";
-                                            restoreBase = "NVIDIA CMP 30HX";
-                                            restoreDev = "2189";
-                                        }
-                                        else if (matchId.IndexOf("248A", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 desc.IndexOf("70HX", StringComparison.OrdinalIgnoreCase) >= 0)
-                                        {
-                                            restoreName = "NVIDIA CMP 70HX";
-                                            restoreBase = "NVIDIA CMP 70HX";
-                                            restoreDev = "248a";
-                                        }
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 还原伪装时可能留存的 INF 备份并清理
-                    try
-                    {
-                        string infPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF", activeInfName);
-                        string infBak = infPath + ".bak";
-                        if (File.Exists(infBak))
-                        {
-                            File.Copy(infBak, infPath, true);
-                            try { File.Delete(infBak); } catch { }
-                            log("已还原 INF 驱动官方签名编录: " + activeInfName, false);
-                        }
-                    }
-                    catch { }
-
-                    using (var sk = Registry.LocalMachine.OpenSubKey(classRoot + @"\" + targetSubKey, true))
-                    {
-                        if (sk != null)
-                        {
-                            sk.SetValue("DriverDesc", restoreName, RegistryValueKind.String);
-                            sk.SetValue("HardwareInformation.AdapterString", restoreBase, RegistryValueKind.String);
-                            sk.SetValue("HardwareInformation.ChipType", restoreBase, RegistryValueKind.String);
-
-                            // 100% 干净回滚：彻底清除伪装注入项
-                            try { sk.DeleteValue("AdapterType", false); } catch { }
-                            try { sk.DeleteValue("EnableMsHybrid", false); } catch { }
-                            try { sk.DeleteValue("RMDisableTcc", false); } catch { }
-                            try { sk.DeleteValue("D3DMappingLayerEnable", false); } catch { }
-                            log("已还原驱动类描述为: " + restoreName, false);
-                        }
-                    }
-
-                    try
-                    {
-                        string videoRoot = @"SYSTEM\CurrentControlSet\Control\Video";
-                        using (var vKey = Registry.LocalMachine.OpenSubKey(videoRoot, false))
-                        {
-                            if (vKey != null)
-                            {
-                                foreach (var guid in vKey.GetSubKeyNames())
-                                {
-                                    using (var gk = vKey.OpenSubKey(guid, false))
-                                    {
-                                        if (gk == null) continue;
-                                        foreach (var num in gk.GetSubKeyNames())
-                                        {
-                                            try
-                                            {
-                                                using (var nk = gk.OpenSubKey(num, true))
-                                                {
-                                                    if (nk == null) continue;
-                                                    var drv = Convert.ToString(nk.GetValue("Driver") ?? "");
-                                                    if (drv.IndexOf(targetSubKey, StringComparison.OrdinalIgnoreCase) >= 0)
-                                                    {
-                                                        nk.SetValue("DeviceDesc", "@" + activeInfName + ",%nvidia_dev." + restoreDev + "%;" + restoreName, RegistryValueKind.String);
-                                                    }
-                                                }
-                                            }
-                                            catch { }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        log("已还原 Control\\Video 显卡服务项描述为出厂值", false);
-                    }
-                    catch (Exception exVid)
-                    {
-                        log("还原 Control\\Video 提示: " + exVid.Message, false);
-                    }
-
-                    try
-                    {
-                        string enumPciRoot = @"SYSTEM\CurrentControlSet\Enum\PCI";
-                        using (var epKey = Registry.LocalMachine.OpenSubKey(enumPciRoot, false))
-                        {
-                            if (epKey != null)
-                            {
-                                foreach (var dev in epKey.GetSubKeyNames())
-                                {
-                                    if (IsCmpDevId(dev))
-                                    {
-                                        using (var dk = epKey.OpenSubKey(dev, false))
-                                        {
-                                            if (dk != null)
-                                            {
-                                                foreach (var inst in dk.GetSubKeyNames())
-                                                {
-                                                    try
-                                                    {
-                                                        using (var ik = dk.OpenSubKey(inst, true))
-                                                        {
-                                                            if (ik != null)
-                                                            {
-                                                                try { ik.DeleteValue("FriendlyName"); } catch { }
-                                                                ik.SetValue("DeviceDesc", "@" + activeInfName + ",%nvidia_dev." + restoreDev + "%;" + restoreName, RegistryValueKind.String);
-                                                            }
-                                                        }
-                                                    }
-                                                    catch (Exception exInst)
-                                                    {
-                                                        log("设备管理器实例 " + inst + " 还原提示 (系统只读保护已跳过): " + exInst.Message, false);
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    catch (Exception exPci)
-                    {
-                        log("扫描 Enum\\PCI 提示: " + exPci.Message, false);
-                    }
-
-                    try
-                    {
-                        using (var dxKey = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\DirectX", true))
-                        {
-                            if (dxKey != null)
-                            {
-                                foreach (var sub in dxKey.GetSubKeyNames())
-                                {
-                                    using (var sk = dxKey.OpenSubKey(sub, true))
-                                    {
-                                        if (sk == null) continue;
-                                        var desc = Convert.ToString(sk.GetValue("Description") ?? "");
-                                        var devId = Convert.ToInt32(sk.GetValue("DeviceId") ?? 0);
-                                        if (IsCmpDevId(desc) || devId == 8717 || desc.IndexOf("GeForce", StringComparison.OrdinalIgnoreCase) >= 0)
-                                        {
-                                            sk.SetValue("Description", restoreName, RegistryValueKind.String);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    catch (Exception exDx)
-                    {
-                        log("还原 DirectX 描述提示: " + exDx.Message, false);
-                    }
-
-                    try
-                    {
-                        const string nvVideoKey = @"SYSTEM\CurrentControlSet\Services\nvlddmkm\Video";
-                        using (var nvKey = Registry.LocalMachine.OpenSubKey(nvVideoKey, true))
-                        {
-                            if (nvKey != null)
-                            {
-                                nvKey.SetValue("DeviceDesc", "@" + activeInfName + ",%nvidia_dev." + restoreDev + "%;" + restoreName, RegistryValueKind.String);
-                                log("已还原 nvlddmkm 底层驱动服务配置为官方出厂值: " + restoreName, false);
-                            }
-                        }
-                    }
-                    catch (Exception exNv)
-                    {
-                        log("还原 nvlddmkm 服务 Video 提示: " + exNv.Message, false);
-                    }
-
-                    UpdateNvAppShimJson("GeForce", restoreBase, log);
-
-                    try
-                    {
-                        foreach (var p in Process.GetProcessesByName("NVIDIA App"))
-                        {
-                            try { p.Kill(); p.WaitForExit(1000); } catch { }
-                        }
-                    }
-                    catch { }
-
-                    try
-                    {
-                        KillProcesses(new string[] { "dwm" });
-                        System.Threading.Thread.Sleep(500);
-                        log("已软重启 DWM 显示服务，显卡出厂设置已生效。", false);
-                    }
-                    catch { }
-
-                    log("已成功恢复显卡出厂设置 (" + restoreName + ")，无任何残留配置。", false);
-                    return true;
-                }
-                catch (Exception ex)
-                {
-                    log("恢复显卡型号出错: " + ex.Message, true);
-                    return false;
-                }
+            if(gpu==null) return Task.FromResult(false);
+            return Task.Run(delegate {
+                var card=Array.Find(Devices.All,x=>x.Instance==gpu.DevInstanceId);
+                return card!=null && Devices.Rename(card.Key,null,log);
             });
         }
 
@@ -1567,6 +882,12 @@ namespace CMP90HXToolbox
             catch { return false; }
         }
 
+        internal static bool BootRecordKnown {get; private set;}
+        internal static void InvalidateBootRecord()
+        {
+            _bcdCacheAt=DateTime.MinValue;
+            BootRecordKnown=false;
+        }
         private static string _bcdCacheBootMgr;
         private static string _bcdCacheFw;
         private static DateTime _bcdCacheAt = DateTime.MinValue;
@@ -1578,40 +899,22 @@ namespace CMP90HXToolbox
             fw = _bcdCacheFw ?? "";
             bool fresh = (DateTime.UtcNow - _bcdCacheAt).TotalSeconds < 30;
             if (!BcdReadAllowed || fresh) return;
+            BootRecordKnown=false;
             try
             {
                 int ecBm, ecFw;
                 bootMgr = RunCmd("bcdedit", "/enum {bootmgr}", out ecBm) ?? "";
                 fw = RunCmd("bcdedit", "/enum firmware", out ecFw) ?? "";
+                if(ecBm!=0 || ecFw!=0 || String.IsNullOrWhiteSpace(bootMgr) || String.IsNullOrWhiteSpace(fw)) {
+                    bootMgr=fw="";
+                    return;
+                }
+                BootRecordKnown=true;
                 _bcdCacheBootMgr = bootMgr;
                 _bcdCacheFw = fw;
                 _bcdCacheAt = DateTime.UtcNow;
-                // 落盘：开机不读 BCD，但 PCIe 解锁状态要能显示出来，
-                // 否则「已经解锁了却显示否」（isPcie 原本只能从 BCD 判断）。
-                try
-                {
-                    // 只有「真的读成功」才允许覆盖状态文件。
-                    // 否则 bcdedit 被拦/超时时输出里没有关键字，会被当成「未解锁」
-                    // 写盘，把之前正确的状态冲掉。
-                    // 两条命令各自的退出码都要为 0：
-                    // 只看最后一条会把「bootmgr 读失败、firmware 读成功」误判为成功。
-                    // 两个来源都要看：Mode 1 是把关键字写进 {bootmgr} 的
-                    // （/set {bootmgr} path \EFI\NVPermissive\NVPermissiveCompat.efi），
-                    // 而 firmware 列表在非 UEFI 或固件项不可枚举时可能是空的。
-                    // 只认 fw 会让 Mode 1 用户重新出现「已解锁却显示未解锁」。
-                    bool readOk = ecBm == 0 && ecFw == 0
-                                  && (fw.Length > 0 || bootMgr.Length > 0)
-                                  && fw.IndexOf("ERROR", StringComparison.OrdinalIgnoreCase) < 0;
-                    if (readOk)
-                    {
-                        bool unlocked = fw.IndexOf("NVPermissive", StringComparison.OrdinalIgnoreCase) >= 0
-                                     || bootMgr.IndexOf("NVPermissive", StringComparison.OrdinalIgnoreCase) >= 0;
-                        File.WriteAllText(LastPcieStateFile, unlocked ? "1" : "0");
-                    }
-                }
-                catch { }
             }
-            catch { }
+            catch { BootRecordKnown=false; }
         }
 
         public static PcieUnlockMode DetectCurrentPcieUnlockMode(out string detailMsg)
@@ -3318,48 +2621,14 @@ namespace CMP90HXToolbox
         public static DualGpuTopology DetectDualGpuTopology()
         {
             var topo = new DualGpuTopology();
-            try
-            {
-                const string classRoot = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
-                using (var key = Registry.LocalMachine.OpenSubKey(classRoot))
-                {
-                    if (key != null)
-                    {
-                        foreach (var subName in key.GetSubKeyNames())
-                        {
-                            if (subName.Length != 4) continue;
-                            using (var subKey = key.OpenSubKey(subName))
-                            {
-                                if (subKey == null) continue;
-                                var matchId = Convert.ToString(subKey.GetValue("MatchingDeviceId") ?? "");
-                                var desc = Convert.ToString(subKey.GetValue("DriverDesc") ?? "");
-
-                                if (IsCmpDevId(matchId) || IsCmpDevId(desc) ||
-                                    (desc.IndexOf("3080", StringComparison.OrdinalIgnoreCase) >= 0 && matchId.IndexOf("10DE", StringComparison.OrdinalIgnoreCase) >= 0))
-                                {
-                                    topo.HasRenderGpu = true;
-                                    topo.RenderGpuName = desc;
-                                    topo.RenderGpuPciId = matchId;
-                                }
-                                else if (matchId.IndexOf("Root\\GameViewer", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                         desc.IndexOf("Virtual", StringComparison.OrdinalIgnoreCase) >= 0)
-                                {
-                                    topo.HasVirtualGpu = true;
-                                    topo.VirtualGpuName = desc;
-                                }
-                                else if (!string.IsNullOrEmpty(desc) && desc.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) < 0)
-                                {
-                                    topo.HasDisplayGpu = true;
-                                    topo.DisplayGpuName = desc;
-                                    topo.DisplayGpuPciId = matchId;
-                                }
-                            }
-                        }
-                    }
+            foreach (var d in Devices.All) {
+                if (d.Virtual) { topo.HasVirtualGpu=true; topo.VirtualGpuName=d.Name; }
+                else if (d.Supported && (!topo.HasRenderGpu || d==Devices.Current)) {
+                    topo.HasRenderGpu=true; topo.RenderGpuName=d.Name; topo.RenderGpuPciId=d.HardwareId;
+                } else if (d.Model==null && d.Healthy && !topo.HasDisplayGpu) {
+                    topo.HasDisplayGpu=true; topo.DisplayGpuName=d.Name; topo.DisplayGpuPciId=d.HardwareId;
                 }
             }
-            catch { }
-
             try
             {
                 var list = GetConfiguredGpuPreferenceApps();
@@ -3793,38 +3062,12 @@ namespace CMP90HXToolbox
             return failed;
         }
 
-        /// <summary>
-        /// 回读当前 CMP 显卡在驱动类里的 DriverDesc（只读注册表，不碰 WMI/NVML）。
-        /// 供「还原后校验」使用：DetectAll 会连带查传感器与硬件，代价过高。
-        /// 返回 null 表示读不到（无权限或没有匹配的驱动类项），调用方必须区分「读不到」与「值不对」。
-        /// </summary>
         public static string ReadGpuDriverDesc()
         {
-            try
-            {
-                const string classRoot = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
-                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(classRoot, false))
-                {
-                    if (key == null) return null;
-                    foreach (string sub in key.GetSubKeyNames())
-                    {
-                        if (sub.Length != 4) continue;
-                        using (RegistryKey sk = key.OpenSubKey(sub, false))
-                        {
-                            if (sk == null) continue;
-                            string matchId = Convert.ToString(sk.GetValue("MatchingDeviceId") ?? "");
-                            string desc = Convert.ToString(sk.GetValue("DriverDesc") ?? "");
-                            bool hit = IsCmpDevId(matchId) ||
-                                       desc.IndexOf("CMP", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                       (desc.IndexOf("GeForce", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                                        matchId.IndexOf("10DE", StringComparison.OrdinalIgnoreCase) >= 0);
-                            if (hit) return desc;
-                        }
-                    }
-                }
-            }
-            catch { }
-            return null;
+            var current=Devices.Current;
+            if(current==null || !current.Supported) return null;
+            var live=Array.Find(Devices.Scan(),d=>d.Key==current.Key && d.Supported);
+            return live==null?null:live.Name;
         }
 
         public static bool AddAppToGpuPreference(string exePath, Action<string, bool> log)
@@ -4246,8 +3489,8 @@ namespace CMP90HXToolbox
             {
                 Path.Combine(baseDir, "dlss_runtime"),
                 Path.Combine(Directory.GetCurrentDirectory(), "dlss_runtime"),
-                @"D:\app\dlss_runtime",
-                @"D:\app\Portable_Release\dlss_runtime"
+
+
             };
             for (int i = 0; i < extra.Length; i++)
             {
@@ -4629,7 +3872,7 @@ namespace CMP90HXToolbox
             try
             {
                 // 【修复】首选与更新写入完全一致的目录 (ProgramData\CMP90HX_Toolbox\dlss_runtime)。
-                // 原实现只读 EXE 目录 / D:\app 等旧路径，导致更新后版本号永远停留在旧值。
+                // 原实现只读 EXE 目录等旧路径，导致更新后版本号永远停留在旧值。
                 string primary = Path.Combine(GetDlssRuntimeDirectory(), "version.txt");
                 if (File.Exists(primary))
                 {
@@ -4642,8 +3885,8 @@ namespace CMP90HXToolbox
                 {
                     Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dlss_runtime", "version.txt"),
                     Path.Combine(Directory.GetCurrentDirectory(), "dlss_runtime", "version.txt"),
-                    @"D:\app\dlss_runtime\version.txt",
-                    @"D:\app\Portable_Release\dlss_runtime\version.txt"
+
+
                 };
                 foreach (var vFile in candidates)
                 {
@@ -5250,87 +4493,37 @@ namespace CMP90HXToolbox
         {
             try
             {
-                string ini = Path.Combine(gameDir, "dlssg_sm86.ini");
-                string marker = Path.Combine(gameDir, DlssProxyMarkerFile);
-
-                // 优先按注入时记录的代理名精确还原，兼容历史上固定写 version.dll 的旧补丁。
-                string usedProxy = null;
-                if (File.Exists(marker))
-                {
-                    try { usedProxy = File.ReadAllText(marker).Trim(); }
-                    catch { usedProxy = null; }
-                }
-
-                int removedProxy = 0;
-                if (IsKnownProxyName(usedProxy))
-                {
-                    string p = Path.Combine(gameDir, usedProxy);
-                    if (File.Exists(p))
-                    {
-                        File.Delete(p);
-                        removedProxy++;
-                        log("已移除代理 " + usedProxy + "（按注入记录还原）。", false);
+                if (!Path.IsPathRooted(gameDir) || !Directory.Exists(gameDir)) throw new IOException("游戏目录不可用");
+                string marker=Path.Combine(gameDir,DlssProxyMarkerFile);
+                if (!File.Exists(marker) || new FileInfo(marker).Length>256)
+                    throw new IOException("未找到有效的旧版部署记录，已保留全部文件");
+                string proxy=File.ReadAllText(marker).Trim();
+                if (!IsKnownProxyName(proxy)) throw new IOException("部署记录中的代理名称无效");
+                string backup=Path.Combine(gameDir,"HX-Backup-"+Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(backup);
+                var moved=new System.Collections.Generic.List<string>();
+                try {
+                    foreach(string name in new [] { proxy,"dlssg_sm86.ini","dlssg_sm86",DlssProxyMarkerFile }) {
+                        string file=Path.Combine(gameDir,name),dest=Path.Combine(backup,name);
+                        bool folder=name=="dlssg_sm86";
+                        if(!(folder?Directory.Exists(file):File.Exists(file))) continue;
+                        if((File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0) throw new IOException("发现链接，已停止");
+                        if(folder) Directory.Move(file,dest); else File.Move(file,dest);
+                        moved.Add(name);
                     }
-                }
-
-                for (int i = 0; i < ProxyCandidates.Length; i++)
-                {
-                    string p = Path.Combine(gameDir, ProxyCandidates[i]);
-                    if (usedProxy != null && string.Equals(ProxyCandidates[i], usedProxy, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!File.Exists(p)) continue;
-                    try
-                    {
-                        // 没有记录时保守处理：只清理与 dlssg 同批落盘的单体大 DLL，避免误删其他模组的同名代理。
-                        long len = new FileInfo(p).Length;
-                        bool ours = (usedProxy == null) && (ProxyCandidates[i] == "version.dll" || len >= DlssLegacyBundleThreshold);
-                        if (ours)
-                        {
-                            File.Delete(p);
-                            removedProxy++;
-                            log("已移除残留代理 " + ProxyCandidates[i] + "。", false);
-                        }
+                } catch {
+                    moved.Reverse();
+                    foreach(string name in moved) {
+                        string src=Path.Combine(backup,name),dest=Path.Combine(gameDir,name);
+                        try { if(name=="dlssg_sm86") Directory.Move(src,dest); else File.Move(src,dest); }
+                        catch(Exception ex) { log("请手动还原 "+src+" · "+ex.Message,true); }
                     }
-                    catch { }
+                    throw;
                 }
-
-                if (File.Exists(ini))
-                {
-                    File.Delete(ini);
-                    log("已移除 dlssg_sm86.ini。", false);
-                }
-
-                string subDir = Path.Combine(gameDir, "dlssg_sm86");
-                if (Directory.Exists(subDir))
-                {
-                    try { Directory.Delete(subDir, true); log("已同步移除 dlssg_sm86 运行库目录。", false); }
-                    catch { }
-                }
-
-                string re = Path.Combine(gameDir, "dinput8.dll");
-                if (File.Exists(re) && (usedProxy == null || !string.Equals(usedProxy, "dinput8.dll", StringComparison.OrdinalIgnoreCase)))
-                {
-                    try
-                    {
-                        File.Delete(re);
-                        log("已同步移除 RE 框架代理 (dinput8.dll)。", false);
-                    }
-                    catch { }
-                }
-
-                if (File.Exists(marker))
-                {
-                    try { File.Delete(marker); }
-                    catch { }
-                }
-
-                log("已从游戏目录清理移除 DLSS-G 补丁及相关组件（代理文件 " + removedProxy + " 个）。", false);
+                log("已停用有记录的帧生成部署，文件保存在 "+backup,false);
                 return true;
             }
-            catch (Exception ex)
-            {
-                log("移除补丁失败: " + ex.Message, true);
-                return false;
-            }
+            catch(Exception ex) { log("移除未完成 · "+ex.Message,true); return false; }
         }
 
         #region REFramework 更新
@@ -6220,7 +5413,7 @@ namespace CMP90HXToolbox
         {
             public bool IsValid;
             public string GpuName = "未知显卡";
-            public int Temperature;
+            public double Temperature;
             public int FanPercent;
             public double PowerDraw;
             public double PowerLimit;
@@ -6234,83 +5427,11 @@ namespace CMP90HXToolbox
             public int MemoryClockMHz;
             public int GraphicsClockMaxMHz;
             public int MemoryClockMaxMHz;
-            public string PState = "P0";
-            public string PcieGen = "1";
-            public string PcieWidth = "16";
-
-            public string PcieFormatted
-            {
-                get
-                {
-                    if (PcieGen == "2") return "PCIe x" + PcieWidth + " 2.0 (全速已解锁)";
-                    if (PcieGen == "1") return "PCIe x" + PcieWidth + " 1.1 (出厂锁定或节能模式)";
-                    return "PCIe x" + PcieWidth + " " + PcieGen + ".0";
-                }
-            }
+            public string PState, PcieGen, PcieWidth;
+            public string PcieFormatted { get { return String.IsNullOrEmpty(PcieGen) ? "" : "PCIe "+PcieGen+".0 ×"+PcieWidth; } }
         }
 
-        public static GpuSensorSnapshot QueryGpuSensors()
-        {
-            var snap = new GpuSensorSnapshot();
-            try
-            {
-                string exe = FindNvidiaSmi();
-                if (string.IsNullOrEmpty(exe)) return snap;
-
-                var psi = new ProcessStartInfo
-                {
-                    FileName = exe,
-                    Arguments = "--query-gpu=name,temperature.gpu,fan.speed,power.draw,power.limit,power.min_limit,power.default_limit,power.max_limit,memory.used,memory.total,utilization.gpu,clocks.current.graphics,clocks.max.graphics,clocks.current.memory,clocks.max.memory,pstate,pcie.link.gen.current,pcie.link.width.current --format=csv,noheader,nounits",
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    CreateNoWindow = true
-                };
-
-                using (var proc = Process.Start(psi))
-                {
-                    string line = proc.StandardOutput.ReadLine();
-                    proc.WaitForExit();
-
-                    if (!string.IsNullOrEmpty(line))
-                    {
-                        string[] parts = line.Split(',');
-                        if (parts.Length >= 18)
-                        {
-                            snap.IsValid = true;
-                            snap.GpuName = parts[0].Trim();
-                            int.TryParse(parts[1].Trim(), out snap.Temperature);
-                            int.TryParse(parts[2].Trim(), out snap.FanPercent);
-                            double.TryParse(parts[3].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out snap.PowerDraw);
-                            double.TryParse(parts[4].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out snap.PowerLimit);
-                            double.TryParse(parts[5].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out snap.PowerMinLimit);
-                            double.TryParse(parts[6].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out snap.PowerDefaultLimit);
-                            double.TryParse(parts[7].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out snap.PowerMaxLimit);
-                            long.TryParse(parts[8].Trim(), out snap.MemoryUsedMB);
-                            long.TryParse(parts[9].Trim(), out snap.MemoryTotalMB);
-                            int.TryParse(parts[10].Trim(), out snap.GpuUtilPercent);
-                            int.TryParse(parts[11].Trim(), out snap.GraphicsClockMHz);
-                            int.TryParse(parts[12].Trim(), out snap.GraphicsClockMaxMHz);
-                            int.TryParse(parts[13].Trim(), out snap.MemoryClockMHz);
-                            int.TryParse(parts[14].Trim(), out snap.MemoryClockMaxMHz);
-                            snap.PState = parts[15].Trim();
-                            snap.PcieGen = parts[16].Trim();
-                            snap.PcieWidth = parts[17].Trim();
-
-                            // nvidia-smi 的 fan.speed 只报 primary 风扇。多风扇矿卡上
-                            // primary 常常是 0（实测 CMP 90HX: fan0=0%，fan1=52%），
-                            // 因此这里再用 NVML 取所有风扇的最大值兜底。
-                            if (snap.FanPercent <= 0)
-                            {
-                                int maxFan = NvmlFan.GetMaxFanPercent(0);
-                                if (maxFan >= 0) snap.FanPercent = maxFan;
-                            }
-                        }
-                    }
-                }
-            }
-            catch { }
-            return snap;
-        }
+        public static GpuSensorSnapshot QueryGpuSensors() { return Telemetry.Legacy(); }
 
         /// <summary>硬件功耗上下限与出厂默认值（来自驱动，非写死）。</summary>
         public class GpuPowerRange
@@ -6329,89 +5450,17 @@ namespace CMP90HXToolbox
         /// </summary>
         public static GpuPowerRange QueryGpuPowerRange()
         {
-            GpuPowerRange range = new GpuPowerRange();
-            try
-            {
-                string exe = FindNvidiaSmi();
-                if (string.IsNullOrEmpty(exe)) return range;
-
-                var psi = new ProcessStartInfo
-                {
-                    FileName = exe,
-                    Arguments = "--query-gpu=name,power.limit,power.min_limit,power.default_limit,power.max_limit --format=csv,noheader,nounits",
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    CreateNoWindow = true
-                };
-                using (var proc = Process.Start(psi))
-                {
-                    string line = proc.StandardOutput.ReadLine();
-                    proc.WaitForExit();
-                    if (string.IsNullOrEmpty(line)) return range;
-
-                    string[] parts = line.Split(',');
-                    if (parts.Length < 5) return range;
-
-                    range.GpuName = parts[0].Trim();
-                    double.TryParse(parts[1].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out range.CurrentLimit);
-                    double.TryParse(parts[2].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out range.MinLimit);
-                    double.TryParse(parts[3].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out range.DefaultLimit);
-                    double.TryParse(parts[4].Trim(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out range.MaxLimit);
-                    range.IsValid = range.CurrentLimit > 0 || range.DefaultLimit > 0 || range.MaxLimit > 0;
-                }
-            }
-            catch { }
-            return range;
+            var s=Telemetry.Read(false);
+            return new GpuPowerRange { IsValid=s.powerLimit.HasValue,CurrentLimit=s.powerLimit??0,DefaultLimit=s.powerDefaultLimit??0,
+                MinLimit=s.powerMinLimit??0,MaxLimit=s.powerMaxLimit??0 };
         }
 
-        /// <summary>显卡温度门限：优先读驱动/传感器的降频与关机温度，读不到再按 NVIDIA 通用规则推算。</summary>
-        public class GpuTempThresholds
-        {
-            public int SlowdownC;   // 开始降频
-            public int MaxC;        // 关机保护
-            public bool FromDriver;
-        }
-
+        public class GpuTempThresholds { public int SlowdownC,MaxC; public bool FromDriver; }
         public static GpuTempThresholds QueryGpuTempThresholds()
         {
-            GpuTempThresholds t = new GpuTempThresholds();
-            t.FromDriver = false;
-            try
-            {
-                string exe = FindNvidiaSmi();
-                if (string.IsNullOrEmpty(exe)) { t.SlowdownC = 85; t.MaxC = 95; return t; }
-
-                // nvidia-smi -q -d TEMPERATURE 会给出 GPU 降频与关机门限（不同卡型不同）
-                var psi = new ProcessStartInfo
-                {
-                    FileName = exe,
-                    Arguments = "-q -d TEMPERATURE",
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    CreateNoWindow = true
-                };
-                using (var proc = Process.Start(psi))
-                {
-                    string output = proc.StandardOutput.ReadToEnd();
-                    proc.WaitForExit();
-                    if (!string.IsNullOrEmpty(output))
-                    {
-                        Match slow = Regex.Match(output, @"GPU Slowdown Temp\s*:\s*(\d+)\s*C");
-                        Match shut = Regex.Match(output, @"GPU Shutdown Temp\s*:\s*(\d+)\s*C");
-                        if (!slow.Success) slow = Regex.Match(output, @"Slowdown\s*:\s*(\d+)\s*C");
-                        if (!shut.Success) shut = Regex.Match(output, @"Shutdown\s*:\s*(\d+)\s*C");
-                        int v;
-                        if (slow.Success && int.TryParse(slow.Groups[1].Value, out v) && v > 0) { t.SlowdownC = v; t.FromDriver = true; }
-                        if (shut.Success && int.TryParse(shut.Groups[1].Value, out v) && v > 0) { t.MaxC = v; t.FromDriver = true; }
-                    }
-                }
-            }
-            catch { }
-
-            // 驱动未暴露门限时才使用通用安全回退
-            if (t.SlowdownC <= 0) t.SlowdownC = 85;
-            if (t.MaxC <= 0) t.MaxC = 95;
-            return t;
+            var s=Telemetry.Read(false);
+            return new GpuTempThresholds {SlowdownC=(int)(s.tempSlowdownC??0),MaxC=(int)(s.tempShutdownC??0),
+                FromDriver=s.tempSlowdownC.HasValue && s.tempShutdownC.HasValue};
         }
 
         private static string FindNvidiaSmi()
@@ -6597,18 +5646,12 @@ namespace CMP90HXToolbox
             }
         }
 
-        /// <summary>按 PCI ID 找 CMP 系列显卡的 NVAPI 句柄（全系列：90HX 220D / 40HX 1F0B,21C4 / 50HX 1E09，不限 90HX）。</summary>
+        /// <summary>按 PCI ID 找 CMP 系列显卡的 NVAPI 句柄（全系列：90HX 220D / 40HX 1F0B / 50HX 1E09，不限 90HX）。</summary>
         private static IntPtr NvFind90hx()
         {
-            // 支持全系列 CMP 矿卡 PCI ID (90HX 220D,224D / 70HX 248A,24CA / 50HX 1E09,1E49 / 40HX 1F0B,21C4 / 30HX 2189 / 170HX 2082,20C2,2083)
-            uint[] targets = new uint[] {
-                0x220D10DE, 0x224D10DE,
-                0x248A10DE, 0x24CA10DE,
-                0x1E0910DE, 0x1E4910DE,
-                0x1F0B10DE, 0x21C410DE,
-                0x218910DE,
-                0x208210DE, 0x20C210DE, 0x208310DE
-            };
+            var ids=new List<uint>();
+            foreach(var model in SupportedCmpModels) foreach(string id in model.MatchDevIds) ids.Add(Convert.ToUInt32(id+"10DE",16));
+            uint[] targets=ids.ToArray();
             IntPtr[] handles = new IntPtr[64];
             uint count;
             if (_nvEnum(handles, out count) != 0 || count == 0 || count > 64) return IntPtr.Zero;
@@ -7639,83 +6682,12 @@ namespace CMP90HXToolbox
 
         public static string GetGpuPciHardwareDid(string subKey = null)
         {
-            try
-            {
-                const string classRoot = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
-                string matchingId = "";
-
-                if (string.IsNullOrEmpty(subKey))
-                {
-                    using (var key = Registry.LocalMachine.OpenSubKey(classRoot))
-                    {
-                        if (key != null)
-                        {
-                            foreach (var sub in key.GetSubKeyNames())
-                            {
-                                if (sub.Length != 4) continue;
-                                using (var sk = key.OpenSubKey(sub))
-                                {
-                                    if (sk == null) continue;
-                                    var match = Convert.ToString(sk.GetValue("MatchingDeviceId") ?? "");
-                                    var desc = Convert.ToString(sk.GetValue("DriverDesc") ?? "");
-                                    if (IsCmpDevId(match) || IsCmpDevId(desc) ||
-                                        (desc.IndexOf("3080", StringComparison.OrdinalIgnoreCase) >= 0 && match.IndexOf("10DE", StringComparison.OrdinalIgnoreCase) >= 0))
-                                    {
-                                        subKey = sub;
-                                        matchingId = match;
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                else
-                {
-                    using (var k = Registry.LocalMachine.OpenSubKey(classRoot + @"\" + subKey))
-                    {
-                        if (k != null) matchingId = Convert.ToString(k.GetValue("MatchingDeviceId") ?? "");
-                    }
-                }
-
-                if (string.IsNullOrEmpty(subKey)) subKey = "0001";
-
-                const string pciRoot = @"SYSTEM\CurrentControlSet\Enum\PCI";
-                using (var pKey = Registry.LocalMachine.OpenSubKey(pciRoot))
-                {
-                    if (pKey != null)
-                    {
-                        foreach (var parent in pKey.GetSubKeyNames())
-                        {
-                            if (!string.IsNullOrEmpty(matchingId) && parent.IndexOf(matchingId.Replace(@"pci", "").Replace(@"PCI", ""), StringComparison.OrdinalIgnoreCase) < 0)
-                                continue;
-
-                            using (var parentKey = pKey.OpenSubKey(parent))
-                            {
-                                if (parentKey == null) continue;
-                                foreach (var inst in parentKey.GetSubKeyNames())
-                                {
-                                    using (var instKey = parentKey.OpenSubKey(inst))
-                                    {
-                                        if (instKey == null) continue;
-                                        var drv = Convert.ToString(instKey.GetValue("Driver") ?? "");
-                                        if (drv.EndsWith(@"\" + subKey, StringComparison.OrdinalIgnoreCase))
-                                        {
-                                            var parts = parent.Split(new char[] { '_', '&' }, StringSplitOptions.RemoveEmptyEntries);
-                                            if (parts.Length >= 6)
-                                            {
-                                                return parts[1] + "&" + parts[3] + "&" + parts[5];
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            catch { }
-            return "10DE&220D&155510DE";
+            var current=Devices.Current;
+            if(current==null || !current.Supported || (subKey!=null && current.Subkey!=subKey)) return null;
+            var device=Array.Find(Devices.Scan(),d=>d.Supported && d.Key==current.Key && d.Subkey==current.Subkey);
+            if(device==null) return null;
+            var m=Regex.Match(device.Instance,@"^PCI\\VEN_([A-F0-9]{4})&DEV_([A-F0-9]{4})&SUBSYS_([A-F0-9]{8})(?:&|\\|$)");
+            return m.Success?m.Groups[1].Value+"&"+m.Groups[2].Value+"&"+m.Groups[3].Value:null;
         }
 
         public static bool IsDirectXGlobalDefaultGpuApplied()
@@ -7730,7 +6702,7 @@ namespace CMP90HXToolbox
                         if (!string.IsNullOrEmpty(val) && val.IndexOf("HighPerfAdapter=", StringComparison.OrdinalIgnoreCase) >= 0)
                         {
                             string did = GetGpuPciHardwareDid();
-                            if (val.IndexOf(did, StringComparison.OrdinalIgnoreCase) >= 0 || val.IndexOf("10DE", StringComparison.OrdinalIgnoreCase) >= 0)
+                            if (!string.IsNullOrEmpty(did) && val.IndexOf(did, StringComparison.OrdinalIgnoreCase)>=0)
                             {
                                 return true;
                             }
@@ -7747,6 +6719,7 @@ namespace CMP90HXToolbox
             try
             {
                 string did = GetGpuPciHardwareDid();
+                if(String.IsNullOrEmpty(did)) return false;
                 string dxVal = "HighPerfAdapter=" + did + ";SwapEffectUpgradeEnable=1;";
 
                 try
@@ -7898,9 +6871,9 @@ namespace CMP90HXToolbox
                             {
                                 if (sk == null) continue;
                                 var matchId = Convert.ToString(sk.GetValue("MatchingDeviceId") ?? "");
-                                var desc = Convert.ToString(sk.GetValue("DriverDesc") ?? "");
-                                if (IsCmpDevId(matchId) || IsCmpDevId(desc) ||
-                                    (desc.IndexOf("3080", StringComparison.OrdinalIgnoreCase) >= 0 && matchId.IndexOf("10DE", StringComparison.OrdinalIgnoreCase) >= 0))
+                                var selectedDevice=Devices.Current;
+                                if (selectedDevice!=null && selectedDevice.Supported && selectedDevice.Subkey==sub &&
+                                    Devices.Match(matchId)==selectedDevice.Model)
                                 {
                                     object obj64 = sk.GetValue("OpenGLDriverName") ?? sk.GetValue("_OpenGLDriverName");
                                     string[] arr64 = obj64 as string[];
@@ -8046,12 +7019,12 @@ namespace CMP90HXToolbox
 
         public static readonly List<CmpModelDef> SupportedCmpModels = new List<CmpModelDef>
         {
-            new CmpModelDef { ModelName = "CMP 90HX", ChipName = "GA102", MatchDevIds = new string[] { "220D", "224D" }, DefaultVram = "10GB GDDR6X", TargetGeForce = "NVIDIA GeForce RTX 3080", DirectXDevId = 8717, SmArch = "sm_86" },
-            new CmpModelDef { ModelName = "CMP 50HX", ChipName = "TU102", MatchDevIds = new string[] { "1E09", "1E49" }, DefaultVram = "10GB GDDR6", TargetGeForce = "NVIDIA GeForce RTX 2080 Ti", DirectXDevId = 7689, SmArch = "sm_75" },
-            new CmpModelDef { ModelName = "CMP 40HX", ChipName = "TU106", MatchDevIds = new string[] { "1F0B", "21C4" }, DefaultVram = "8GB GDDR6", TargetGeForce = "NVIDIA GeForce RTX 2060 Super", DirectXDevId = 7947, SmArch = "sm_75" },
-            new CmpModelDef { ModelName = "CMP 70HX", ChipName = "GA104", MatchDevIds = new string[] { "248A", "24CA" }, DefaultVram = "8GB GDDR6", TargetGeForce = "NVIDIA GeForce RTX 3070", DirectXDevId = 9354, SmArch = "sm_86" },
+            new CmpModelDef { ModelName = "CMP 90HX", ChipName = "GA102", MatchDevIds = new string[] { "220D" }, DefaultVram = "10GB GDDR6X", TargetGeForce = "NVIDIA GeForce RTX 3080", DirectXDevId = 8717, SmArch = "sm_86" },
+            new CmpModelDef { ModelName = "CMP 50HX", ChipName = "TU102", MatchDevIds = new string[] { "1E09" }, DefaultVram = "10GB GDDR6", TargetGeForce = "NVIDIA GeForce RTX 2080 Ti", DirectXDevId = 7689, SmArch = "sm_75" },
+            new CmpModelDef { ModelName = "CMP 40HX", ChipName = "TU106", MatchDevIds = new string[] { "1F0B" }, DefaultVram = "8GB GDDR6", TargetGeForce = "NVIDIA GeForce RTX 2060 Super", DirectXDevId = 7947, SmArch = "sm_75" },
+            new CmpModelDef { ModelName = "CMP 70HX", ChipName = "GA104", MatchDevIds = new string[] { "248A" }, DefaultVram = "8GB GDDR6", TargetGeForce = "NVIDIA GeForce RTX 3070", DirectXDevId = 9354, SmArch = "sm_86" },
             new CmpModelDef { ModelName = "CMP 30HX", ChipName = "TU116", MatchDevIds = new string[] { "2189" }, DefaultVram = "6GB GDDR6", TargetGeForce = "NVIDIA GeForce GTX 1660 Super", DirectXDevId = 8585, SmArch = "sm_75" },
-            new CmpModelDef { ModelName = "CMP 170HX", ChipName = "GA100", MatchDevIds = new string[] { "2082", "20C2", "2083" }, DefaultVram = "8GB HBM2e", TargetGeForce = "NVIDIA A100-PCIE-40GB", DirectXDevId = 8322, SmArch = "sm_80" }
+            new CmpModelDef { ModelName = "CMP 170HX", ChipName = "GA100", MatchDevIds = new string[] { "2082", "20C2" }, DefaultVram = "8GB HBM2e", TargetGeForce = "NVIDIA A100-PCIE-40GB", DirectXDevId = 8322, SmArch = "sm_80" }
         };
 
         /// <summary>
@@ -8269,118 +7242,7 @@ namespace CMP90HXToolbox
 
         public static List<InstalledMiningGpu> DetectAllMiningGpus()
         {
-            var list = new List<InstalledMiningGpu>();
-            try
-            {
-                const string classRoot = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
-                using (var root = Registry.LocalMachine.OpenSubKey(classRoot, false))
-                {
-                    if (root != null)
-                    {
-                        int slotIdx = 0;
-                        foreach (var sub in root.GetSubKeyNames())
-                        {
-                            if (sub.Length != 4) continue;
-                            using (var sk = root.OpenSubKey(sub, false))
-                            {
-                                if (sk == null) continue;
-                                string matchId = Convert.ToString(sk.GetValue("MatchingDeviceId") ?? "");
-                                string desc = Convert.ToString(sk.GetValue("DriverDesc") ?? "");
-
-                                CmpModelDef matchedDef = null;
-                                foreach (var def in SupportedCmpModels)
-                                {
-                                    bool idMatched = false;
-                                    foreach (var devId in def.MatchDevIds)
-                                    {
-                                        if (matchId.IndexOf(devId, StringComparison.OrdinalIgnoreCase) >= 0)
-                                        {
-                                            idMatched = true;
-                                            break;
-                                        }
-                                    }
-
-                                    if (idMatched || desc.IndexOf(def.ModelName, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                        (desc.IndexOf(def.TargetGeForce, StringComparison.OrdinalIgnoreCase) >= 0 && matchId.IndexOf("10DE", StringComparison.OrdinalIgnoreCase) >= 0))
-                                    {
-                                        matchedDef = def;
-                                        break;
-                                    }
-                                }
-
-                                if (matchedDef != null)
-                                {
-                                    bool isSpoofed = desc.IndexOf(matchedDef.TargetGeForce, StringComparison.OrdinalIgnoreCase) >= 0;
-                                    int computeThrot = Convert.ToInt32(sk.GetValue("DisableComputeThrottle") ?? 0);
-                                    int pwrMizer = Convert.ToInt32(sk.GetValue("PowerMizerLevel") ?? 0);
-                                    bool isCompute = (computeThrot == 1) || (pwrMizer == 1);
-
-                                    // 这里原来直接 RunCmd("bcdedit")，绕过了 BcdReadAllowed 开关：
-                                    // 构建显卡列表（含开机 gpu.list）时仍会拉起控制台程序闪黑窗。
-                                    // 统一走 IsPcieUnlockedNow()：命中缓存/上次记录，不触碰 bcdedit。
-                                    bool isPcie = IsPcieUnlockedNow();
-
-                                    var item = new InstalledMiningGpu
-                                    {
-                                        SlotIndex = slotIdx++,
-                                        ClassSubKey = sub,
-                                        DevInstanceId = matchId,
-                                        CurrentDesc = desc,
-                                        DetectedModel = matchedDef.ModelName,
-                                        ChipArchitecture = matchedDef.ChipName,
-                                        VramCapacity = matchedDef.DefaultVram,
-                                        TargetGeForceName = matchedDef.TargetGeForce,
-                                        IsSpoofed = isSpoofed,
-                                        IsComputeUnlocked = isCompute,
-                                        IsPcieUnlocked = isPcie,
-                                        IsSelected = true
-                                    };
-                                    list.Add(item);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            catch { }
-
-            if (list.Count == 0)
-            {
-                var cur = SystemDetector.DetectAll();
-                list.Add(new InstalledMiningGpu
-                {
-                    SlotIndex = 0,
-                    ClassSubKey = "0000",
-                    DevInstanceId = "PCI\\VEN_10DE&DEV_220D&SUBSYS_146710DE",
-                    CurrentDesc = cur.IsSpoofedTo3080 ? "NVIDIA GeForce RTX 3080" : "NVIDIA CMP 90HX",
-                    DetectedModel = "CMP 90HX",
-                    ChipArchitecture = "GA102",
-                    VramCapacity = "10GB GDDR6X",
-                    TargetGeForceName = "NVIDIA GeForce RTX 3080",
-                    IsSpoofed = cur.IsSpoofedTo3080,
-                    IsComputeUnlocked = true,
-                    IsPcieUnlocked = cur.PcieMode == PcieUnlockMode.Mode1_DirectBoot,
-                    IsSelected = true
-                });
-
-                list.Add(new InstalledMiningGpu
-                {
-                    SlotIndex = 1,
-                    ClassSubKey = "0001",
-                    DevInstanceId = "PCI\\VEN_10DE&DEV_1F0B&SUBSYS_139E10DE",
-                    CurrentDesc = "NVIDIA CMP 40HX",
-                    DetectedModel = "CMP 40HX",
-                    ChipArchitecture = "TU106",
-                    VramCapacity = "8GB GDDR6",
-                    TargetGeForceName = "NVIDIA GeForce RTX 2060 Super",
-                    IsSpoofed = false,
-                    IsComputeUnlocked = false,
-                    IsPcieUnlocked = cur.PcieMode == PcieUnlockMode.Mode1_DirectBoot,
-                    IsSelected = true
-                });
-            }
-
-            return list;
+            return Devices.Mining();
         }
 
         public static Task<bool> ApplySingleGpuComputeUnlockAsync(InstalledMiningGpu gpu, Action<string, bool> log)
@@ -8565,21 +7427,6 @@ namespace CMP90HXToolbox
                     }
                     catch { }
 
-                    try
-                    {
-                        if (gpu.DetectedModel.IndexOf("40HX", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                            gpu.ChipArchitecture.IndexOf("TU106", StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            DeployNative40hxUnlock(log);
-                        }
-                        else if (gpu.DetectedModel.IndexOf("30HX", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                 gpu.ChipArchitecture.IndexOf("TU116", StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            DeployNative30hxUnlock(log);
-                        }
-                    }
-                    catch { }
-
                     gpu.IsSpoofed = true;
                     log(string.Format("[{0}] 驱动层与系统底层配置已完整伪装为 {1}！", gpu.DetectedModel, NormalizeGpuDisplayName(effectiveTarget)), false);
                     return true;
@@ -8629,90 +7476,6 @@ namespace CMP90HXToolbox
             {
                 log("INF 写入提示: " + Path.GetFileName(infPath) + " (" + ex.Message + ")", false);
             }
-        }
-
-        public static bool DeployNative40hxUnlock(Action<string, bool> log)
-        {
-            try
-            {
-
-                string bat = null;
-                string dir = EnsureToolkitExtracted("40hx");
-                if (!string.IsNullOrEmpty(dir))
-                {
-                    bat = Path.Combine(dir, "manual_install.bat");
-                }
-                if (string.IsNullOrEmpty(bat) || !File.Exists(bat))
-                {
-                    bat = @"D:\app\build_source\mining_unlock_toolkit\40hx_release\manual_install.bat";
-                }
-                if (File.Exists(bat))
-                {
-                    log("[40HX 原生集成] 正在通过底层引擎部署官方 40HXUNLK.EFI 固件与双路引导...", false);
-                    var psi = new ProcessStartInfo("cmd.exe", "/c \"" + bat + "\"")
-                    {
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                        WorkingDirectory = Path.GetDirectoryName(bat)
-                    };
-                    using (var p = Process.Start(psi))
-                    {
-                        p.WaitForExit(35000);
-                        log("[40HX 原生集成] 40HXUNLK.EFI 固件已成功部署至 ESP 分区，40HX Unlock 引导项已置顶！", false);
-                        return true;
-                    }
-                }
-                log("[40HX 原生集成] 官方工具包缺失，已跳过 (核心 EFI 引导解锁仍会由引擎完成)。", true);
-            }
-            catch (Exception ex)
-            {
-                log("[40HX 原生集成] 部署提示: " + ex.Message, true);
-            }
-            return false;
-        }
-
-        public static bool DeployNative30hxUnlock(Action<string, bool> log)
-        {
-            try
-            {
-
-                string bat = null;
-                string dir = EnsureToolkitExtracted("30hx");
-                if (!string.IsNullOrEmpty(dir))
-                {
-                    bat = Path.Combine(dir, "Setup_CMP30HX_WindowsAIO.bat");
-                }
-                if (string.IsNullOrEmpty(bat) || !File.Exists(bat))
-                {
-                    bat = @"D:\app\build_source\mining_unlock_toolkit\30hx_gen2\Setup_CMP30HX_WindowsAIO.bat";
-                }
-                if (File.Exists(bat))
-                {
-                    log("[30HX 原生集成] 正在通过底层引擎应用 30HX Gen2 x16 自动化链路与 512B MRRS 优化...", false);
-                    var psi = new ProcessStartInfo("cmd.exe", "/c \"" + bat + "\" -nowait -noadmin")
-                    {
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                        WorkingDirectory = Path.GetDirectoryName(bat)
-                    };
-                    using (var p = Process.Start(psi))
-                    {
-                        p.WaitForExit(35000);
-                        log("[30HX 原生集成] ASPM 优化完成，BAR0 MMIO 寄存器已重载，Gen2 常驻任务已注册！", false);
-                        return true;
-                    }
-                }
-                log("[30HX 原生集成] 官方工具包缺失，已跳过 (核心注册表解锁仍会由引擎完成)。", true);
-            }
-            catch (Exception ex)
-            {
-                log("[30HX 原生集成] 部署提示: " + ex.Message, true);
-            }
-            return false;
         }
 
         public static Task<bool> ApplyHybridMultiGpuUnlockAsync(List<InstalledMiningGpu> gpus, bool unlockGraphics, bool unlockCompute, Action<string, bool> log)

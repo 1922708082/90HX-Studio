@@ -54,3 +54,11 @@ release_resp.json
 upload_resp.json
 rel_pub.json
 latest.json
+
+# 本地测试与发行暂存，不进仓库
+build_source/test/.artifacts/
+*.part
+
+# 本地授权信息及生成的发布清单
+令牌.txt
+stable.json

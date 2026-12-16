@@ -7,7 +7,7 @@
 
       const bootTimestamp = performance.now();
       const hasHost = !!(window.chrome && window.chrome.webview);
-      let usingMock = !hasHost;
+      let motionPaused = false;
       let receivedAnyEvt = false;
       let cmdSeq = 0;
       const pendingCmds = new Map();
@@ -78,7 +78,6 @@
         dlssStatus: 'loading',
         dlssError: null,
         dlssState: null,
-        dlssPreflight: null,
 
         overlayStatus: 'loading',
         overlayError: null,
@@ -111,7 +110,6 @@
         BUSY: '同类操作正在执行中',
         FILE_NOT_FOUND: '未找到所需的工具文件',
         VALIDATION_FAILED: '参数未通过校验',
-        MOCK_MODE: '演示模式，未连接宿主',
         TIMEOUT: '命令超时未响应',
         FILE_LOCKED: '目标文件被占用或锁定',
         NETWORK: '网络连接失败或镜像不可达',
@@ -140,7 +138,7 @@
          "NVIDIA GeForce RTX 3080" 这种长串，必须压缩后再放上去 */
       function shortModelName(raw) {
         let s = String(raw === undefined || raw === null ? '' : raw).trim();
-        if (!s) return 'CMP';
+        if (!s) return 'GPU';
         s = s.replace(/^NVIDIA\s+/i, '')
              .replace(/^GeForce\s+/i, '')
              .replace(/^Tesla\s+/i, '')
@@ -264,16 +262,15 @@
              只有明确只读、重试无副作用的命令才允许自动恢复按钮。 */
           const SAFE_TO_RETRY = [
             'device.refresh', 'app.init', 'app.diag', 'gpu.list',
-            'logs.query', 'snapshots.query', 'dlss.preflight',
-            'settings.get', 'update.check'
+            'logs.query', 'snapshots.query', 'unlock.query40',
+            'update.check', 'about.load', 'device.select'
           ];
           /* 模态对话框整类豁免：dialog.browse 在宿主 UI 线程同步开原生窗口，
              用户翻目录久一点就超过 15 秒，超时后弹红字是纯误报。 */
-          const NO_TIMEOUT = ['dialog.browse', 'dialog.save', 'dialog.confirm', 'dialog.pick'];
-          if (NO_TIMEOUT.indexOf(action) >= 0) return;
-
-          const retrySafe = SAFE_TO_RETRY.indexOf(action) >= 0;
-          setTimeout(function () {
+          const NO_TIMEOUT = ['unlock.export40', 'dialog.browse', 'dialog.save', 'dialog.confirm', 'dialog.pick'];
+          const retrySafe = SAFE_TO_RETRY.includes(action);
+          // 只跳过计时器。浏览目录与下载操作仍需投递到宿主。
+          if (!NO_TIMEOUT.includes(action) && action !== 'update.download') setTimeout(function () {
             if (!pendingCmds.has(id)) return;   // 已正常回执
             if (!retrySafe) {
               // 有副作用的命令：先提醒（保留 pending 与按钮，避免用户重试造成并发）；
@@ -305,8 +302,8 @@
             } catch (e) { }
             try { showToast('命令超时未响应：' + action + '，请重试', 'error'); } catch (e) { }
             try { resolve({ ok: false, data: null, error: { code: 'TIMEOUT', message: '命令超时' } }); } catch (e) { }
-          }, retrySafe ? 15000 : 600000);
-          if (hasHost && !usingMock) {
+          }, action === 'update.check' ? 65000 : retrySafe ? 15000 : 600000);
+          if (hasHost) {
             try {
               window.chrome.webview.postMessage(envelope);
             } catch (err) {
@@ -318,23 +315,13 @@
               });
             }
           } else {
-            dispatchToMockHost(envelope);
+            handleIncomingEnvelope({ kind:'res', id, action, payload:{ok:false,error:{code:'INTERNAL', message:'请在桌面程序内操作'}} });
           }
         });
       }
 
       function handleIncomingEnvelope(raw) {
         if (!raw) return;
-        // 真实宿主一旦说话，立刻退出演示态并清掉 mock 灌入的数据。
-        // 顺序很重要：先同步清状态，再补发一次 app.init，否则界面会短暂停在「演示数据」。
-        try {
-          if (raw && raw.kind === 'evt' && raw.src !== 'mock' && usingMock) {
-            usingMock = false;
-            resetMockState();
-            document.body.classList.remove('is-mock');
-            try { sendCmd('app.init', {}); } catch (e) { }
-          }
-        } catch (e) { }
         let msg = raw;
         if (typeof raw === 'string') {
           try {
@@ -348,7 +335,8 @@
         if (!msg || !msg.kind) return;
 
         if (msg.kind === 'evt') {
-          if (!raw || raw.src !== 'mock') receivedAnyEvt = true;   // mock 的 evt 不算宿主已连接
+          receivedAnyEvt = true;
+          document.getElementById('hostNotice').hidden = true;
           handleEvent(msg.action, msg.payload || {});
         } else if (msg.kind === 'prg') {
           handleProgress(msg.id, msg.action, msg.payload || {});
@@ -361,6 +349,8 @@
               pending.triggerBtn.disabled = false;
             }
             handleCommandResponse(pending.action, msg.payload || {}, pending.resolve);
+            if (pending.action.startsWith('unlock.') && pending.action !== 'unlock.query40') { resetLatch(); renderUnlockPage(); }
+            if (pending.action.startsWith('update.')) renderUpdatePage();
           } else {
             handleCommandResponse(msg.action, msg.payload || {}, null);
           }
@@ -389,6 +379,15 @@
           return;
         }
         // 用户主动取消不是错误：红字会让人以为出问题了
+        if (action === 'unlock.export40' && !ok) {
+          showToast(err?.message || '导出失败', err?.code === 'CANCELLED' ? 'info' : 'error');
+          if (resolve) resolve(resPayload);
+          return;
+        }
+        if (action === 'unlock.query40') {
+          if (resolve) resolve(resPayload);
+          return;
+        }
         if (!ok && err && (err.code === 'CANCELLED' || err.code === 'BUSY')) {
           const softMsg = err.code === 'CANCELLED'
             ? (err.message || '已取消')
@@ -418,38 +417,6 @@
           if (action === 'dialog.browse' && data.path && state.lastBrowseTargetId) {
             const inputEl = document.getElementById(state.lastBrowseTargetId);
             if (inputEl) inputEl.value = data.path;
-            if (state.lastBrowseTargetId === 'dlssGameDirInput') {
-              sendCmd('dlss.preflight', getDlssPreflightPayload());
-            }
-          } else if (action === 'dlss.preflight' && Array.isArray(data.items)) {
-            /* 宿主只回 res、从不推同 action 的 evt，所以这里必须把结果
-               落到 state 并重渲染，否则「前置检查」区块永远是未执行。 */
-            state.dlssPreflight = data;
-            try { renderDlssPreflightSection(); } catch (e) { }
-            /* 预检结果必须看得见：之前只写日志，用户点完毫无反应 */
-            const box = document.getElementById('dlssStateBanner');
-            if (box) {
-              const rows = data.items.map(function (it) {
-                const cls = it.ok ? 'success' : (it.blocking ? 'danger' : 'warning');
-                const ico = it.ok ? '✓' : '✕';
-                return '<div style="display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-top:1px solid var(--divider-line);">' +
-                  '<span class="tag ' + cls + '" style="flex:0 0 auto;min-width:22px;text-align:center;">' + ico + '</span>' +
-                  '<span style="font-size:12.5px;font-weight:700;min-width:72px;flex:0 0 auto;">' + escapeHtml(it.name) + '</span>' +
-                  '<span style="font-size:12px;color:var(--text-sub);flex:1;word-break:break-all;">' + escapeHtml(it.detail || '') + '</span>' +
-                  '</div>';
-              }).join('');
-              box.innerHTML =
-                '<div class="card" style="margin-bottom:12px;border-left:3px solid ' +
-                  (data.passed ? 'var(--success)' : 'var(--danger)') + ';">' +
-                  '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">' +
-                    '<span style="font-size:13px;font-weight:700;">前置检查 · ' +
-                      (data.passed ? '全部通过' : (data.failedCount + ' 项未通过')) + '</span>' +
-                    '<button class="btn btn-secondary" data-action="dlss.preflight" style="padding:2px 10px;font-size:12px;">重新检查</button>' +
-                  '</div>' + rows +
-                '</div>';
-            }
-            showToast(data.passed ? '前置检查全部通过' : ('有 ' + data.failedCount + ' 项未通过'),
-                      data.passed ? 'success' : 'error');
           } else if (action === 'logs.query' && Array.isArray(data.items)) {
             /* offset=0 是「进页面/刷新」→ 必须替换；
                offset>0 是「加载更多」→ 才追加，并按 时间+内容 去重兜底。
@@ -518,80 +485,52 @@
                 (percent > 0 ? ' ' + Math.round(percent) + '%' : '');
             }
           }
-          const wrap = document.getElementById('dlssProgressWrap');
-          const stageEl = document.getElementById('dlssProgressStage');
-          const pctEl = document.getElementById('dlssProgressPercent');
-          const fillEl = document.getElementById('dlssProgressFill');
-          if (wrap) wrap.classList.add('active');
-          if (stageEl) stageEl.textContent = stage + detail;
-          if (fillEl) {
-            if (percent === -1) {
-              fillEl.classList.add('indeterminate');
-              if (pctEl) pctEl.textContent = '进行中';
-            } else {
-              fillEl.classList.remove('indeterminate');
-              fillEl.style.width = Math.max(0, Math.min(100, percent)) + '%';
-              if (pctEl) pctEl.textContent = Math.round(percent) + '%';
-            }
-          }
         }
       }
 
-      /* 下载源下拉的**唯一**写入点（settings.state 到达、切到更新页都走这里）。
-         后端 settings.state.sources 的字段名是 label（只有 dlss.state.mirrors 用 name），
-         这里以前照抄了 mirrors 的 m.name，取到 undefined → option 文本全是空串，
-         现象就是「加速前缀下拉框打开是空的」。两个 key 都认，避免再错一次。
-         注意：前端不内置默认源列表（后端 HardwareBridge.DownloadSources 是唯一数据源），
-         所以没收到数据时只显示占位文案，不写死 6 个选项。 */
       function applySettingsState() {
-        try {
-          const sel = document.getElementById('cfgDownloadProxy');
-          const p = state.settingsState;
-          if (!sel || !p) return;
-          const src = Array.isArray(p.sources) ? p.sources : [];
-          if (src.length === 0) {
-            if (!sel.options.length) sel.innerHTML = '<option value="">正在读取下载源…</option>';
-            return;
-          }
-          const sig = src.map(function (m) { return m ? (m.prefix || '') : ''; }).join('|');
-          // 选项集没变就不重建：否则每次切页都会把用户还没保存的选择冲回已保存值
-          if (sel.dataset.srcSig === sig) return;
-          sel.innerHTML = src.map(function (m) {
-            m = m || {};
-            return '<option value="' + escapeHtml(m.prefix || '') + '">' +
-                   escapeHtml(m.label || m.name || '') + '</option>';
-          }).join('');
-          sel.dataset.srcSig = sig;
-          const keep = p.downloadProxy || '';
-          sel.value = keep;
-          if (sel.value !== keep) sel.value = '';
-
-          /* 清单地址回显：正在输入时不要覆盖用户手上的内容 */
-          const urlInput = document.getElementById('cfgUpdateManifestUrl');
-          if (urlInput && document.activeElement !== urlInput) {
-            const savedUrl = p.updateManifestUrl || '';
-            if (urlInput.value !== savedUrl) urlInput.value = savedUrl;
-          }
-        } catch (e) { }
+        const sel = document.getElementById('cfgUpdateSource');
+        if (sel && state.settingsState) {
+          sel.value = state.settingsState.updateSource || 'auto';
+          if (sel.parentElement.__hxMenu) buildHxSelectMenu(sel.parentElement);
+        }
       }
 
       function handleEvent(action, payload) {
         switch (action) {
           case 'device.snapshot':
+            if (payload.generation < (state.deviceSnapshot?.generation || 0)) break;
             state.deviceSnapshot = payload;
             state.deviceStatus = (payload && payload.gpu && payload.gpu.name) ? 'ready' : 'empty';
             state.deviceError = null;
             renderDevicePage();
             break;
-          case 'sensors.tick':
-            if (state.deviceSnapshot && state.deviceSnapshot.sensors) {
-              Object.assign(state.deviceSnapshot.sensors, payload);
-              state.deviceSnapshot.sensors.valid = true;
-              renderSensorsSection();
-            }
+          case 'sensors.tick': {
+            const snap = state.deviceSnapshot;
+            if (!snap || snap.gpu.key !== payload.key || snap.generation !== payload.generation ||
+                payload.sequence <= (snap.sensors?.sequence || 0)) break;
+            snap.sensors = payload;
+            if (state.currentPage === 'device' && !motionPaused && !isWindowMinimized && !isPageHidden) renderSensorsSection();
+            break;
+          }
+          case 'thermal.state':
+            state.thermal = payload;
+            if (!motionPaused && state.currentPage === 'device') renderTemperatures();
+            break;
+          case 'window.activity':
+            motionPaused = payload.moving;
+            isWindowMinimized = payload.minimized;
+            document.body.classList.toggle('window-moving', motionPaused || isWindowMinimized);
+            resumeAnimations();
+            break;
+          case 'about.state':
+            renderAbout(payload);
             break;
           case 'gpu.list':
             state.gpuList = Array.isArray(payload.gpus) ? payload.gpus : [];
+            document.getElementById('deviceSelector').innerHTML = state.gpuList.map(g =>
+              '<option value="' + escapeHtml(g.key) + '"' + (g.key === payload.selected ? ' selected' : '') + '>' +
+              escapeHtml(g.currentDesc + (g.bus ? ' · ' + g.bus : '')) + '</option>').join('') || '<option value="">未发现设备</option>';
             renderGpuListSection();
             break;
           case 'unlock.state':
@@ -609,7 +548,11 @@
             renderSpoofPage();
             break;
           case 'spoof.state':
+            const previous = selectedSpoofGpu()?.key;
             state.spoofState = payload;
+            state.selectedSpoofSlot = payload.gpus.find(g => g.key === previous)?.slot ?? (payload.gpus.length === 1 ? payload.gpus[0].slot : -1);
+            state.selectedSpoofTarget = selectedSpoofGpu()?.targetName || '';
+            renderSpoofModelsDropdown();
             state.spoofStatus = (payload && Array.isArray(payload.gpus) && payload.gpus.length > 0) ? 'ready' : 'empty';
             state.spoofError = null;
             renderSpoofPage();
@@ -620,34 +563,11 @@
             state.powerError = null;
             renderPowerPage();
             break;
-          case 'dlss.download': {
-            /* 页面本来就有进度条（dlssProgressWrap/Fill/Percent/Stage），
-               这里只更新它，不再自建一套——之前加了同名 id 导致布局错位。 */
-            try {
-              const wrap = document.getElementById('dlssProgressWrap');
-              const fill = document.getElementById('dlssProgressFill');
-              const pctEl = document.getElementById('dlssProgressPercent');
-              const stageEl = document.getElementById('dlssProgressStage');
-              const pct = Math.max(0, Math.min(100, Number(payload && payload.percent) || 0));
-              if (wrap) wrap.classList.add('active');
-              if (fill) { fill.classList.remove('indeterminate'); fill.style.width = pct + '%'; }
-              if (pctEl) pctEl.textContent = pct + '%';
-              if (stageEl && payload && payload.totalBytes > 0) {
-                stageEl.textContent = '下载资源包 ' + (payload.readBytes / 1048576).toFixed(0) +
-                                      ' / ' + (payload.totalBytes / 1048576).toFixed(0) + ' MB';
-              }
-            } catch (e) { }
-            break;
-          }
           case 'dlss.state':
             state.dlssState = payload;
             state.dlssStatus = 'ready';
             state.dlssError = null;
             renderDlssPage();
-            break;
-          case 'dlss.preflight':
-            state.dlssPreflight = payload;
-            renderDlssPreflightSection();
             break;
           case 'overlay.state':
             state.overlayState = payload;
@@ -693,17 +613,14 @@
             state.maintenanceError = null;
             renderMaintenancePage();
             break;
-          case 'logs.append':
-            if (payload && payload.text) {
-              state.logsList.push(payload);
-              if (state.logsList.length > 500) state.logsList.shift();
-              renderLogsPage(true);
-            }
-            break;
           case 'app.version': {
+            document.getElementById('aboutVersion').textContent = 'v' + payload.version;
             // 版本号由宿主推送，不在页面里写死
             const verEl0 = document.getElementById('titlebarVersionBadge');
-            if (verEl0 && payload && payload.version) verEl0.textContent = 'v' + payload.version;
+            state.preview = payload.preview === true;
+            if (verEl0 && payload.version) verEl0.textContent = 'v' + payload.version + (state.preview ? ' · 只读预览' : '');
+            renderUnlockPage();
+            if (state.preview) renderUpdatePage();
             break;
           }
           case 'settings.state':
@@ -718,20 +635,10 @@
             state.updateError = null;
             if (payload && payload.currentVersion) {
               const verEl = document.getElementById('titlebarVersionBadge');
-              if (verEl) verEl.textContent = 'v' + payload.currentVersion;
+              if (verEl) verEl.textContent = 'v' + payload.currentVersion + (state.preview ? ' · 只读预览' : '');
             }
             renderUpdatePage();
             break;
-          case 'app.toast':
-            showToast(payload.text || '', payload.level || 'info');
-            break;
-          case 'app.busy': {
-            const bar = document.getElementById('globalBusyBar');
-            const txt = document.getElementById('globalBusyText');
-            if (bar) bar.classList.toggle('active', !!payload.busy);
-            if (txt && payload.text) txt.textContent = payload.text;
-            break;
-          }
           case 'theme.apply':
             applyThemeVisual(payload.theme === 'light' ? 'light' : 'dark');
             break;
@@ -779,7 +686,7 @@
             badgeEl.textContent = '伪装生效 (' + valOrUnknown(gpu.model) + ')';
           } else {
             badgeEl.className = 'tag accent';
-            badgeEl.textContent = '原厂标识';
+            badgeEl.textContent = gpu.supported ? 'CMP 已识别' : '仅监控';
           }
         }
         if (tagsEl) {
@@ -795,10 +702,12 @@
         const bChip = document.getElementById('gpu3dBadgeChip');
         const bBack = document.getElementById('gpu3dBackText');
         const bLight = document.getElementById('gpu3dLightbarText');
-        if (bBrand) bBrand.textContent = (gpu && gpu.isSpoofed) ? 'RX' : 'HX';
+        if (bBrand) bBrand.textContent = gpu?.supported ? 'HX' : 'GPU';
         if (bModel) bModel.textContent = digitsOnly(gpu && gpu.model);
         if (bChip) bChip.textContent = gpu && gpu.chip ? gpu.chip : '--';
-        if (bBack) bBack.textContent = gpu && gpu.chip ? gpu.chip : 'CMP';
+        if (bBack) bBack.textContent = gpu?.chip || 'GPU';
+        const shortcut = document.querySelector('#view-device .hero-actions-right');
+        if (shortcut) shortcut.hidden = !gpu?.supported;
         if (bLight) bLight.textContent = shortModelName(gpu && gpu.model);
 
         // PCIe Lanes
@@ -822,10 +731,25 @@
         renderGpuListSection();
       }
 
+      function renderTemperatures() {
+        const s = state.deviceSnapshot?.sensors;
+        const t = state.thermal;
+        for (const id of ['cpu','board','disk','memory']) {
+          const gpu = id === 'memory';
+          const entry = gpu ? {value:s?.valid ? s.memoryTemp : null, source:'NVML'} : t?.[id];
+          const time = Date.parse((gpu ? s : t)?.capturedAt);
+          const el = document.getElementById(id+'Temp');
+          const expired = Date.now()-time > (gpu ? 9000 : 35000);
+          const value = !Number.isFinite(entry?.value) ? '未提供' : expired ? '已过期' : entry.value.toFixed(1)+' °C';
+          if (el.textContent !== value) el.textContent = value;
+          el.title = entry?.source ? entry.source + ' · ' + new Date(time).toLocaleTimeString() : '设备未提供可核实的读数';
+        }
+      }
       function renderSensorsSection() {
+        renderTemperatures();
         const snap = state.deviceSnapshot;
         const s = snap && snap.sensors ? snap.sensors : null;
-        const valid = !!(s && s.valid);
+        const valid = !!s?.valid && !(Date.now()-Date.parse(s.capturedAt)>9000);
 
         const cards = ['gaugeCardTemp', 'gaugeCardFan', 'gaugeCardPower', 'gaugeCardMem'];
         cards.forEach(id => {
@@ -850,35 +774,40 @@
         const subMem = document.getElementById('subMemClock');
 
         if (!valid) {
+          document.querySelectorAll('#barGpuTemp,#barFanPercent,#barBoardPower,#barMemUsed').forEach(el => el.style.width = '0%');
           if (ringTemp) ringTemp.style.strokeDashoffset = '60';
-          if (txtTemp) txtTemp.textContent = '不可用';
+          const unavailable = s?.valid ? '已过期' : '不可用';
+          if (txtTemp) { txtTemp.textContent = unavailable; txtTemp.title=''; }
+          if (txtFan) txtFan.title='';
+          const reactor=document.getElementById("powerReactorValText");
+          if(reactor) reactor.textContent=unavailable;
           if (subTemp) subTemp.innerHTML = '<span class="gs-k">降频阈值</span><span class="gs-v">--</span><span class="gs-k">关断阈值</span><span class="gs-v">--</span>';
 
           if (ringFan) ringFan.style.strokeDashoffset = '60';
-          if (txtFan) txtFan.textContent = '不可用';
+          if (txtFan) txtFan.textContent = unavailable;
           if (subFan) subFan.innerHTML = '<span class="gs-k">核心负载</span><span class="gs-v">--</span><span class="gs-k">性能状态</span><span class="gs-v">--</span>';
 
           if (ringPwr) ringPwr.style.strokeDashoffset = '60';
-          if (txtPwr) txtPwr.textContent = '不可用';
+          if (txtPwr) txtPwr.textContent = unavailable;
           if (subPwr) subPwr.innerHTML = '<span class="gs-k">功耗上限</span><span class="gs-v">--</span><span class="gs-k">默认上限</span><span class="gs-v">--</span>';
 
           if (ringMem) ringMem.style.strokeDashoffset = '60';
-          if (txtMem) txtMem.textContent = '不可用';
+          if (txtMem) txtMem.textContent = unavailable;
           if (subMem) subMem.innerHTML = '<span class="gs-k">核心频率</span><span class="gs-v">--</span><span class="gs-k">显存频率</span><span class="gs-v">--</span>';
           return;
         }
 
-        const flashVal = (el) => {
-          if (!el) return;
-          el.classList.remove('val-flash');
-          void el.offsetWidth;
-          el.classList.add('val-flash');
+        const flashVal = el => {
+          if (motionPaused || isPerfLow || el.dataset.last === el.textContent) return;
+          el.dataset.last = el.textContent;
+          el.animate([{opacity:.68},{opacity:1}], {duration:220});
         };
 
-        const tempRatio = Math.max(0, Math.min(1, (s.temp || 0) / (s.tempShutdownC || 100)));
+        const tempRatio = Math.max(0, Math.min(1, (s.temp || 0) / (s.tempShutdownC || Infinity)));
         if (ringTemp) ringTemp.style.strokeDashoffset = String(60 * (1 - tempRatio));
-        const barTemp = document.getElementById('barGpuTemp'); if (barTemp) barTemp.style.width = (tempRatio * 100).toFixed(1) + '%';
-        if (txtTemp) { txtTemp.innerHTML = escapeHtml(s.temp) + '<span class="gauge-unit">°C</span>'; flashVal(txtTemp); }
+        const barTemp = document.getElementById('barGpuTemp'); if (barTemp) barTemp.parentElement.hidden = !s.tempShutdownC;
+        if (barTemp) barTemp.style.width = (tempRatio * 100).toFixed(1) + '%';
+        if (txtTemp) { txtTemp.title = '数据源 ' + (s.source || '未知'); txtTemp.innerHTML = escapeHtml(s.temp == null ? '—' : s.temp.toFixed(1)) + '<span class="gauge-unit">°C</span>'; flashVal(txtTemp); }
         const tempSubStr = '降频 ' + valOrUnknown(s.tempSlowdownC, '°C') + ' / 关断 ' + valOrUnknown(s.tempShutdownC, '°C');
         if (subTemp) {
           subTemp.innerHTML =
@@ -891,20 +820,21 @@
         const fanRatio = Math.max(0, Math.min(1, (s.fanPercent || 0) / 100));
         if (ringFan) ringFan.style.strokeDashoffset = String(60 * (1 - fanRatio));
         const barFan = document.getElementById('barFanPercent'); if (barFan) barFan.style.width = (fanRatio * 100).toFixed(1) + '%';
-        if (txtFan) { txtFan.innerHTML = escapeHtml(s.fanPercent) + '<span class="gauge-unit">%</span>'; flashVal(txtFan); }
+        if (txtFan) { txtFan.innerHTML = escapeHtml(valOrUnknown(s.fanPercent)) + '<span class="gauge-unit">%</span>'; flashVal(txtFan); }
+        if (txtFan) txtFan.title = (s.fans || []).map((v,i) => '风扇 ' + (i+1) + ' · ' + valOrUnknown(v,'%')).join('  ');
         const fanSubStr = '负载 ' + valOrUnknown(s.utilPercent, '%') + ' · ' + valOrUnknown(s.pstate);
         if (subFan) {
-          subFan.innerHTML =
+          subFan.innerHTML = s.fans?.length > 1 ? escapeHtml(s.fans.map((v,i) => '风扇' + (i+1) + ' ' + valOrUnknown(v,'%')).join(' · ')) :
             '<span class="gs-pair">核心负载 <strong>' + escapeHtml(valOrUnknown(s.utilPercent, '%')) + '</strong></span>' +
             '<span class="gs-pair">状态 <strong>' + escapeHtml(valOrUnknown(s.pstate)) + '</strong></span>';
         }
         // 同上：风扇卡不挂 title，避免系统小方框
 
-        const pwrLimit = s.powerLimit || s.powerDefaultLimit || 300;
+        const pwrLimit = s.powerLimit || s.powerDefaultLimit || Infinity;
         const pwrRatio = Math.max(0, Math.min(1, (s.powerDraw || 0) / pwrLimit));
         if (ringPwr) ringPwr.style.strokeDashoffset = String(60 * (1 - pwrRatio));
         const barPwr = document.getElementById('barBoardPower'); if (barPwr) barPwr.style.width = (pwrRatio * 100).toFixed(1) + '%';
-        if (txtPwr) { txtPwr.innerHTML = escapeHtml(Number(s.powerDraw || 0).toFixed(1)) + '<span class="gauge-unit">W</span>'; flashVal(txtPwr); }
+        if (txtPwr) { txtPwr.innerHTML = escapeHtml(s.powerDraw == null ? '—' : s.powerDraw.toFixed(1)) + '<span class="gauge-unit">W</span>'; flashVal(txtPwr); }
         const pwrSubStr = '上限 ' + valOrUnknown(s.powerLimit, 'W') + ' / 默认 ' + valOrUnknown(s.powerDefaultLimit, 'W');
         if (subPwr) {
           subPwr.innerHTML =
@@ -913,11 +843,11 @@
         }
         // 同上：功耗卡不挂 title
 
-        const memTotal = s.memTotalMB || 1;
+        const memTotal = s.memTotalMB || Infinity;
         const memRatio = Math.max(0, Math.min(1, (s.memUsedMB || 0) / memTotal));
         if (ringMem) ringMem.style.strokeDashoffset = String(60 * (1 - memRatio));
         const barMem = document.getElementById('barMemUsed'); if (barMem) barMem.style.width = (memRatio * 100).toFixed(1) + '%';
-        if (txtMem) { txtMem.innerHTML = escapeHtml(s.memUsedMB) + '<span class="gauge-unit">MB</span>'; flashVal(txtMem); }
+        if (txtMem) { txtMem.innerHTML = escapeHtml(valOrUnknown(s.memUsedMB)) + '<span class="gauge-unit">MB</span>'; flashVal(txtMem); }
         const memSubStr = '核心 ' + valOrUnknown(s.coreClock, 'MHz') + ' · 显存 ' + valOrUnknown(s.memClock, 'MHz');
         if (subMem) {
           subMem.innerHTML =
@@ -928,9 +858,15 @@
 
         const pVal = document.getElementById('powerReactorValText');
         const pSub = document.getElementById('powerReactorSubText');
-        if (pVal) pVal.textContent = Number(s.powerDraw || 0).toFixed(1) + ' W';
-        if (pSub) pSub.textContent = (s.coreClock || '--') + ' MHz';
+        if (pVal) pVal.textContent = s.powerDraw == null ? '—' : s.powerDraw.toFixed(1) + ' W';
+        if (pSub) pSub.textContent = valOrUnknown(s.coreClock,' MHz');
       }
+
+      setInterval(() => {
+        if (state.currentPage !== 'device' || isPageHidden || motionPaused || isWindowMinimized) return;
+        const time = Date.parse(state.deviceSnapshot?.sensors?.capturedAt);
+        if (Date.now()-time > 9000) renderSensorsSection();
+      }, 3000);
 
       function renderSystemMatrixSection() {
         const snap = state.deviceSnapshot;
@@ -962,7 +898,7 @@
           { title: '处理器', sub: valOrUnknown(sys.cpuName) + ' · ' + valOrUnknown(sys.cpuCores), tone: 'pass' },
           { title: '主板与内存', sub: valOrUnknown(sys.motherboard) + ' · ' + valOrUnknown(sys.memory), tone: 'pass' },
           { title: '操作系统', sub: valOrUnknown(sys.os) + ' · 运行 ' + valOrUnknown(sys.uptime), tone: 'pass' },
-          { title: 'UEFI 引导', sub: (sys.uefi ? 'UEFI 已开启' : '传统引导') + ' · 安全启动' + (sys.secureBoot ? '开启' : '已关闭'), tone: sys.secureBoot ? 'warn' : 'pass' },
+          { title: '系统引导', sub: (sys.uefi == null ? '引导未知' : sys.uefi ? 'UEFI' : '传统引导') + ' · 安全启动' + (sys.secureBoot == null ? '未知' : sys.secureBoot ? '开启' : '关闭'), tone: sys.uefi == null || sys.secureBoot == null ? '' : sys.secureBoot ? 'warn' : 'pass' },
           { title: 'HAGS 硬件调度', sub: sys.hags ? '已开启' : '未开启', tone: sys.hags ? 'pass' : 'warn' }
         ];
 
@@ -1002,35 +938,62 @@
               '<td>' + escapeHtml(valOrUnknown(g.currentDesc)) + '</td>' +
               '<td>' + escapeHtml(valOrUnknown(g.targetName)) + '</td>' +
               '<td>' +
-                '<span class="tag ' + (g.isSpoofed ? 'success' : '') + '">伪装:' + (g.isSpoofed ? '是' : '否') + '</span> ' +
-                '<span class="tag ' + (g.isPcieUnlocked ? 'accent' : '') + '">PCIe解锁:' + (g.isPcieUnlocked ? '是' : '否') + '</span> ' +
-                '<span class="tag ' + (g.isComputeUnlocked ? 'accent' : '') + '">计算解锁:' + (g.isComputeUnlocked ? '是' : '否') + '</span>' +
+                (g.supported ? '<span class="tag accent">' + (g.isSpoofed ? '已改名' : '可管理') +
+                  '</span>' : '<span class="tag">' + (g.healthy === false ? '设备异常' : '仅查看') + '</span>') +
               '</td>' +
             '</tr>'
           ).join('') +
           '</tbody></table>';
       }
 
-      // 2. UNLOCK PAGE RENDERER (3 CARD TYPES x 4 CHANNELS)
-      /* 90HX 与 40HX 是两套机制：选中哪张卡就只显示它那一套 */
+      function selectedSpoofGpu() {
+        return (state.spoofState?.gpus || []).find(g => g.slot === state.selectedSpoofSlot);
+      }
+      function unavailableReason() {
+        const u = state.unlockState;
+        if (!u) return '正在读取设备与引导状态…';
+        if (state.preview) return '只读预览版不执行写入。';
+        if (state.selectedUnlockCard === '40HX') return u.export40Version ? '' : '40HX 固件未通过完整性检查，无法导出。';
+        if (u.firmware90 !== true) return '90HX 文件未通过完整性检查，安装已暂停。';
+        if (!u.has90) return '需要唯一在场且驱动正常的 CMP 90HX。';
+        if (u.mode === 'Unknown') return '请先点击「检测状态」核对引导。';
+        if (!u.channels?.some(c=>c.id===state.selectedUnlockChannel && c.available)) return '当前引导环境不支持所选通道。';
+        return '';
+      }
+      function setLatch(open) {
+        const cover = document.getElementById('safetyCover');
+        const button = document.getElementById('btnUnlockInstall');
+        state.safetyCoverOpen = open;
+        cover.classList.toggle('open', open);
+        cover.parentElement.classList.toggle('armed', open);
+        cover.setAttribute('aria-expanded', String(open));
+        cover.querySelector('.safety-cover-label span').textContent = open ? '合上保护盖' : '掀开保护盖';
+        const blocked=unavailableReason();
+        button.disabled = !open || !!blocked || button.classList.contains('is-loading');
+        button.title = blocked || (state.selectedUnlockCard === '40HX' ? '选择 ZIP 保存位置' : '掀盖并确认后执行');
+        if (blocked) document.getElementById('unlockActionSummaryText').textContent = blocked;
+      }
+      function resetLatch() { setLatch(false); }
+
       function applyUnlockCardLayout(card) {
-        try {
-          const is40 = card === '40HX';
-          const grid = document.getElementById('unlockChannelsGrid');
-          const usb = document.getElementById('unlockUsbRow');
-          const tool = document.getElementById('unlockToolRow');
-          if (grid) grid.style.display = is40 ? 'none' : '';
-          if (tool) tool.style.display = is40 ? 'flex' : 'none';
-          if (usb && is40) usb.style.display = 'none';
-          // 顶部「前置检查 / 移除补丁 / 一键部署」都是 90HX 的操作，
-          // 选 40HX 时全部藏起来，避免点了变成操作 90HX
-          const hdr = document.querySelector('#view-unlock .header-actions');
-          if (hdr) hdr.style.display = is40 ? 'none' : '';
-          // 底部「引导写入安全锁 / 立即执行固件解锁」属于 90HX，
-          // 40HX 必须藏起来，否则在这里点解锁会写入 90HX 的载荷
-          const latch = document.getElementById('unlockLatchBox');
-          if (latch) latch.style.display = is40 ? 'none' : '';
-        } catch (e) { }
+        const is40 = card === '40HX';
+        document.getElementById('unlockChannelsGrid').hidden = is40;
+        document.getElementById('unlockToolRow').style.display = is40 ? 'flex' : 'none';
+        document.querySelector('#view-unlock .header-actions').hidden = is40;
+        document.getElementById('chainNodeUefi').closest('.card').hidden = is40;
+        const btn = document.getElementById('btnUnlockInstall');
+        btn.dataset.action = is40 ? 'unlock.export40' : 'modal.confirm';
+        btn.dataset.confirmType = is40 ? '' : 'unlock.install';
+        const u=state.unlockState;
+        document.getElementById('btnUnlockScan').disabled = !!state.preview;
+        document.getElementById('btnUnlockRollback').disabled = state.preview || !u || ['Unknown','None'].includes(u.mode);
+        btn.dataset.card = card;
+        document.getElementById('unlockTriggerText').textContent = is40 ? '导出固件' : '执行 ' + card + ' 解锁';
+        document.getElementById('unlockLatchTitle').textContent = is40 ? '40HX · 独立固件' + (u?.export40Version ? ' v' + u.export40Version : '') : card + ' · 引导写入安全锁';
+        document.getElementById('unlockActionSummaryText').textContent = is40 ?
+          '掀盖可导出已校验的固件、SHA-256 和许可。不会安装驱动或修改引导。' :
+          '已选通道 ' + state.selectedUnlockChannel + '。掀开保护盖后确认引导写入。';
+        setLatch(state.safetyCoverOpen);
       }
 
       function renderUnlockPage() {
@@ -1045,9 +1008,13 @@
         const envFlags = document.getElementById('unlockEnvFlags');
         const detailTag = document.getElementById('unlockDetailTag');
         const channelsGrid = document.getElementById('unlockChannelsGrid');
-        const usbRow = document.getElementById('unlockUsbRow');
-        const usbSelect = document.getElementById('unlockUsbSelect');
-
+        applyUnlockCardLayout(state.selectedUnlockCard);
+        if (state.selectedUnlockCard === '40HX') {
+          modeTag.textContent = u?.export40Version && !state.preview ? '已校验 · 仅导出' : '仅检测';
+          modeTag.className = 'tag accent';
+          envFlags.innerHTML = '';
+          return;
+        }
         if (!u) return;
 
         if (u.mode === 'DirtyState') {
@@ -1060,28 +1027,22 @@
         }
 
         if (modeTag) {
-          modeTag.className = 'tag ' + (u.mode === 'DirtyState' ? 'danger' : (u.mode === 'None' ? '' : 'success'));
+          modeTag.className = 'tag ' + (u.mode === 'DirtyState' ? 'danger' : (['None','Unknown'].includes(u.mode) ? '' : 'success'));
           modeTag.textContent = valOrUnknown(u.modeLabel || u.mode);
         }
 
+        const boot = u.isUefi == null ? '引导未知' : u.isUefi ? 'UEFI' : '传统引导';
+        const secure = '安全启动' + (u.secureBoot == null ? '未知' : u.secureBoot ? '开启' : '关闭');
         if (envFlags) {
-          envFlags.innerHTML =
-            '<span class="tag ' + (u.isUefi ? 'success' : 'warning') + '">UEFI: ' + (u.isUefi ? '是' : '否') + '</span>' +
-            '<span class="tag ' + (!u.secureBoot ? 'success' : 'danger') + '">安全启动: ' + (u.secureBoot ? '开启' : '关闭') + '</span>' +
-            '<span class="tag ' + (u.espMounted ? 'accent' : '') + '">ESP挂载: ' + (u.espMounted ? '是' : '否') + '</span>' +
-            '<span class="tag ' + (u.hasBackup ? 'success' : 'warning') + '">引导备份: ' + (u.hasBackup ? '完好' : '无') + '</span>';
+          envFlags.innerHTML = '<span class="tag ' + (u.isUefi ? 'success' : '') + '">' + boot + '</span>' +
+            '<span class="tag ' + (u.secureBoot == null ? '' : u.secureBoot ? 'danger' : 'success') + '">' + secure + '</span>';
         }
 
         if (detailTag) {
           detailTag.textContent = valOrUnknown(u.detail);
         }
 
-        const channels = Array.isArray(u.channels) && u.channels.length > 0 ? u.channels : [
-          { id: 'A', label: 'UEFI 直启', available: true, installed: false },
-          { id: 'B', label: 'UEFI Shell 链启', available: true, installed: false },
-          { id: 'C', label: 'U 盘引导', available: true, installed: false },
-          { id: 'D', label: '恢复官方引导', available: true, installed: false }
-        ];
+        const channels = (u.channels || []).filter(ch => ['A','B'].includes(ch.id));
 
         if (channelsGrid) {
           channelsGrid.innerHTML = channels.map(ch => {
@@ -1100,30 +1061,6 @@
           }).join('');
         }
 
-        // 只有 C（U 盘引导）才需要选盘；B 是 UEFI Shell 链启，不涉及 U 盘
-        applyUnlockCardLayout(state.selectedUnlockCard ||
-          ((document.querySelector('.seg-btn[data-card].active') || {}).dataset || {}).card || '90HX');
-        const needsUsb = state.selectedUnlockChannel === 'C';
-        // 40HX 外置工具只在选中 40HX 卡片时出现
-        const toolRow = document.getElementById('unlockToolRow');
-        if (toolRow) {
-          const b40 = document.querySelector('.seg-btn[data-card="40HX"]');
-          toolRow.style.display = (b40 && b40.classList.contains('active')) ? 'flex' : 'none';
-        }
-        if (usbRow) {
-          usbRow.style.display = needsUsb ? 'flex' : 'none';
-        }
-        if (usbSelect && needsUsb) {
-          const drives = Array.isArray(u.usbDrives) ? u.usbDrives : [];
-          if (drives.length === 0) {
-            usbSelect.innerHTML = '<option value="">未检测到可用 U 盘</option>';
-          } else {
-            usbSelect.innerHTML = drives.map(d =>
-              '<option value="' + escapeHtml(d.letter) + '">' + escapeHtml(d.letter) + ' (' + escapeHtml(d.label || '可移动磁盘') + ')</option>'
-            ).join('');
-          }
-        }
-
         const nodeUefi = document.getElementById('chainNodeUefi');
         const txtUefi = document.getElementById('chainTextUefi');
         const nodeEfi = document.getElementById('chainNodeEfi');
@@ -1138,22 +1075,17 @@
         const isDirty = u.mode === 'DirtyState';
 
         if (nodeUefi) nodeUefi.className = 'node-icon ' + (u.isUefi ? 'active' : '');
-        if (txtUefi) txtUefi.textContent = u.isUefi ? ('UEFI · 安全启动' + (u.secureBoot ? '开启' : '关闭')) : '传统引导';
+        if (txtUefi) txtUefi.textContent = boot + ' · ' + secure;
 
         if (nodeEfi) nodeEfi.className = 'node-icon ' + (isDirty ? 'warn' : (isInstalled ? 'active' : ''));
         if (titleEfi) titleEfi.textContent = '目标卡型 ' + state.selectedUnlockCard + ' · 通道 ' + state.selectedUnlockChannel;
         if (txtEfi) txtEfi.textContent = valOrUnknown(u.modeLabel);
 
         if (nodeOs) nodeOs.className = 'node-icon ' + (isInstalled ? 'active' : '');
-        if (txtOs) txtOs.textContent = isInstalled ? 'PCIe 与计算限制已突破' : '原始未解锁引导态';
+        if (txtOs) txtOs.textContent = isInstalled ? '已检测到引导配置' : isDirty ? '引导状态异常' : u.mode==='Unknown' ? '尚未检测' : '未检测到解锁配置';
 
         if (arrow1) arrow1.classList.toggle('active', isInstalled);
         if (arrow2) arrow2.classList.toggle('active', isInstalled);
-
-        const summaryEl = document.getElementById('unlockActionSummaryText');
-        if (summaryEl) {
-          summaryEl.textContent = '已选 ' + state.selectedUnlockCard + ' 通道 ' + state.selectedUnlockChannel + (needsUsb && usbSelect && usbSelect.value ? (' (' + usbSelect.value + ')') : '') + '，掀开右侧保护盖即可执行。';
-        }
       }
 
       // 3. SPOOF PAGE RENDERER (DYNAMIC OPTGROUP + ARCH MATRIX + HOLOGRAPHIC STAGE)
@@ -1164,17 +1096,15 @@
         const archGrid = document.getElementById('spoofArchMatrixGrid');
         if (!selectEl) return;
 
-        // 型号清单是静态能力表（6 大架构 76 款），不是运行时数据。
-        // 宿主暂未单独下发前，直接复用页面内置的那份，避免下拉框空着。
-        if (!state.spoofModels && typeof MOCK !== 'undefined' && MOCK.spoofModels) {
-          state.spoofModels = MOCK.spoofModels;
-        }
-
-        const m = state.spoofModels;
+        const gpu = selectedSpoofGpu();
+        const m = state.spoofModels && {
+          groups: state.spoofModels.groups.filter(group => gpu && group.chip === gpu.chip),
+          recommended: gpu && gpu.targetName
+        };
         if (!m || !Array.isArray(m.groups) || m.groups.length === 0) {
-          selectEl.innerHTML = '<option value="">等待宿主注入型号清单...</option>';
+          selectEl.innerHTML = '<option value="">请选择受支持的显卡</option>';
           if (countBadge) countBadge.textContent = '0 款可选';
-          if (archGrid) archGrid.innerHTML = '<div class="state-box" style="grid-column:1/-1;"><div class="state-box-text">等待宿主注入芯片架构分组列表...</div></div>';
+          if (archGrid) archGrid.innerHTML = '<div class="state-box" style="grid-column:1/-1;"><div class="state-box-text">选择显卡后显示可用型号</div></div>';
           return;
         }
 
@@ -1193,7 +1123,7 @@
         }).join('');
 
         selectEl.innerHTML = html || '<option value="">无匹配型号</option>';
-        if (!state.selectedSpoofTarget && selectEl.value) {
+        if (selectEl.value && selectEl.value !== state.selectedSpoofTarget) {
           state.selectedSpoofTarget = selectEl.value;
         }
         if (countBadge) countBadge.textContent = '共 ' + total + ' 款型号';
@@ -1234,7 +1164,7 @@
           if (gpus.length === 0) {
             slotSelect.innerHTML = '<option value="0">未检测到显卡槽位</option>';
           } else {
-            slotSelect.innerHTML = gpus.map(g =>
+            slotSelect.innerHTML = (gpus.length > 1 ? '<option value="-1">请明确选择目标显卡</option>' : '') + gpus.map(g =>
               '<option value="' + escapeHtml(g.slot) + '"' + (Number(g.slot) === Number(state.selectedSpoofSlot) ? ' selected' : '') + '>' +
                 '槽位 #' + escapeHtml(g.slot) + ' · ' + escapeHtml(valOrUnknown(g.detectedModel)) +
               '</option>'
@@ -1242,7 +1172,8 @@
           }
         }
 
-        const currentGpu = gpus.find(g => Number(g.slot) === Number(state.selectedSpoofSlot)) || gpus[0] || null;
+        const currentGpu = selectedSpoofGpu();
+        document.querySelectorAll('#view-spoof [data-confirm-type^="spoof."],#view-spoof [data-action="spoof.restore"]').forEach(el => el.disabled = !currentGpu);
         const statusBadge = document.getElementById('spoofCurrentStatusBadge');
         const tdDetected = document.getElementById('spoofTableDetected');
         const tdChip = document.getElementById('spoofTableChip');
@@ -1390,137 +1321,10 @@
         }
       }
 
-      // 5. DLSS PAGE RENDERER
       function renderDlssPage() {
-        renderStateBanner('dlssStateBanner', state.dlssStatus, state.dlssError, 'dlss.checkUpdate');
-
-        const d = state.dlssState;
-        if (!d) return;
-
-        const verBadge = document.getElementById('dlssVersionBadge');
-        const rtPath = document.getElementById('dlssRuntimePathText');
-        const mirrorSelect = document.getElementById('dlssMirrorSelect');
-        const proxySelect = document.getElementById('dlssProxySelect');
-        const gameDirInput = document.getElementById('dlssGameDirInput');
-
-        if (verBadge) {
-          verBadge.className = 'tag ' + (d.hasUpdate ? 'warning' : (d.runtimeFound ? 'success' : 'danger'));
-          // 没有本地包时不要显示「未知」——内置帧生成是可用的，如实说明
-          if (d.localVersion) {
-            verBadge.textContent = d.localVersion;
-          } else {
-            verBadge.textContent = d.runtimeFound ? '内置资源' : '资源缺失';
-          }
-        }
-        if (rtPath) {
-          rtPath.textContent = valOrUnknown(d.runtimePath);
-        }
-        /* 组件勾选列表：由宿主 dlss.state.components 下发 */
-        try {
-          const listEl = document.getElementById('dlssComponentList');
-          if (listEl && Array.isArray(d.components)) {
-            const cbF = document.getElementById('dlssCbFrame');
-            const cbU = document.getElementById('dlssCbUnlock');
-            const keepF = cbF ? cbF.checked : true;
-            const keepU = cbU ? cbU.checked : false;
-            listEl.innerHTML = d.components.map(function (c) {
-              const id = c.key === 'frame' ? 'dlssCbFrame' : 'dlssCbUnlock';
-              // 资源没就绪的组件不允许勾选：勾了部署也必失败（DLSS5 包未内置时就是这种情况）
-              const enabledOne = !!c.ready;
-              const checked = enabledOne && (c.key === 'frame' ? keepF : keepU);
-              const cls = c.ready ? 'success' : 'danger';
-              const txt = c.ready ? '可用' : '未内置';
-              return '' +
-                '<label style="display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--card-border);border-radius:10px;background:var(--card-bg);cursor:pointer;">' +
-                  '<input type="checkbox" id="' + id + '"' + (checked ? ' checked' : '') +
-                    (enabledOne ? '' : ' disabled') + ' style="width:15px;height:15px;flex:0 0 auto;" />' +
-                  '<span style="display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;">' +
-                    '<span style="font-size:13px;font-weight:700;color:var(--text-main);">' + escapeHtml(c.name) + '</span>' +
-                    '<span style="font-size:11px;color:var(--text-sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(c.detail || '') + '</span>' +
-                  '</span>' +
-                  '<span class="tag ' + cls + '" style="flex:0 0 auto;">' + txt + '</span>' +
-                '</label>';
-            }).join('');
-          }
-        } catch (e) { }
-
-        if (mirrorSelect) {
-          /* 下载源目录由宿主 dlss.state.mirrors 下发（单一数据源），
-             value 直接用前缀，checkUpdate 原样回传给宿主。 */
-          const mirrors = Array.isArray(d.mirrors) ? d.mirrors : [];
-          const prev = mirrorSelect.value;
-          mirrorSelect.innerHTML = mirrors.length > 0
-            ? mirrors.map(m =>
-                '<option value="' + escapeHtml(m.prefix || '') + '">' + escapeHtml(m.name) + '</option>'
-              ).join('')
-            : '<option value="">等待宿主下发下载源…</option>';
-          if (prev) mirrorSelect.value = prev;
-          // 自绘下拉：重建浮层并刷新触发器文字
-          const wrap = mirrorSelect.closest ? mirrorSelect.closest('.hx-select') : null;
-          if (wrap && wrap.__hxMenu) { try { buildHxSelectMenu(wrap); } catch (e) { } }
-        }
-        if (proxySelect) {
-          const cands = Array.isArray(d.proxyCandidates) && d.proxyCandidates.length > 0
-            ? d.proxyCandidates
-            : ['nvngx.dll', 'dxgi.dll', 'winmm.dll'];
-          const prevVal = proxySelect.value;
-          proxySelect.innerHTML = cands.map(c =>
-            '<option value="' + escapeHtml(c) + '"' + (c === prevVal ? ' selected' : '') + '>' + escapeHtml(c) + '</option>'
-          ).join('');
-        }
-        if (gameDirInput && !gameDirInput.value && d.gameDir) {
-          gameDirInput.value = d.gameDir;
-        }
-
-        renderDlssPreflightSection();
+        renderStateBanner('dlssStateBanner', state.dlssStatus, state.dlssError, 'device.refresh');
       }
 
-      function renderDlssPreflightSection() {
-        const pf = state.dlssPreflight;
-        const summaryBadge = document.getElementById('dlssPreflightSummaryBadge');
-        const blockBadge = document.getElementById('dlssBlockingBadge');
-        const container = document.getElementById('dlssPreflightItemsContainer');
-        const deployBtn = document.getElementById('btnDlssDeploy');
-
-        if (!pf || !Array.isArray(pf.items)) {
-          if (summaryBadge) { summaryBadge.className = 'tag'; summaryBadge.textContent = '前置检查: 未执行'; }
-          if (blockBadge) { blockBadge.className = 'tag'; blockBadge.textContent = '阻塞项: --'; }
-          return;
-        }
-
-        const hasBlockingFailure = pf.items.some(item => !item.ok && item.blocking) || (pf.blockingCount > 0);
-        if (deployBtn) {
-          deployBtn.disabled = hasBlockingFailure;
-        }
-        if (summaryBadge) {
-          summaryBadge.className = 'tag ' + (pf.passed && !hasBlockingFailure ? 'success' : 'danger');
-          summaryBadge.textContent = pf.passed && !hasBlockingFailure ? '已通过' : '未通过';
-        }
-        if (blockBadge) {
-          blockBadge.className = 'tag ' + (hasBlockingFailure ? 'danger' : 'success');
-          blockBadge.textContent = '阻塞 ' + valOrUnknown(pf.blockingCount);
-        }
-        if (container) {
-          container.innerHTML = pf.items.map(item => {
-            const isBlockFail = !item.ok && item.blocking;
-            const toneClass = item.ok ? 'pass' : (item.blocking ? 'danger' : 'warn');
-            const borderStyle = isBlockFail ? 'border-color:var(--danger);background:var(--danger-soft);' : '';
-            return '<div class="matrix-item" style="' + borderStyle + '">' +
-              '<div class="matrix-icon-box ' + toneClass + '">' +
-                '<svg class="svg-icon" viewBox="0 0 24 24">' +
-                  (item.ok ? '<circle class="svg-tone" cx="12" cy="12" r="8.5"/><path d="M5.5 12.5l4.5 4.5L19 7.5"/>' : '<circle class="svg-tone" cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v4M12 15.5h.01"/>') +
-                '</svg>' +
-              '</div>' +
-              '<div style="flex:1;">' +
-                '<div class="matrix-title">' + escapeHtml(item.name || item.label || '') + '</div>' +
-                '<div class="matrix-sub">' + escapeHtml(valOrUnknown(item.detail)) + '</div>' +
-              '</div>' +
-            '</div>';
-          }).join('');
-        }
-      }
-
-      // 6. OVERLAY PAGE RENDERER (ENRICHED HUD PREVIEW + 3-STAGE TOPOLOGY + MATRIX)
       function renderOverlayPage() {
         renderStateBanner('overlayStateBanner', state.overlayStatus, state.overlayError, 'device.refresh');
 
@@ -1820,6 +1624,14 @@
       }
 
       // 10. UPDATE PAGE RENDERER (STRICT verified GATE + 3-STAGE PIPELINE)
+      function beginDownload(target) {
+        document.getElementById('cancelDownload').hidden = false;
+        sendCmd('update.download', {}, target).finally(() => {
+          document.getElementById('cancelDownload').hidden = true;
+          document.getElementById('updateProgressWrap').classList.remove('active');
+          renderUpdatePage();
+        });
+      }
       function renderUpdatePage() {
         renderStateBanner('updateStateBanner', state.updateStatus, state.updateError, 'update.check');
 
@@ -1846,34 +1658,32 @@
         const nVer = document.getElementById('updateNodeVerify');
         const nVerSub = document.getElementById('updateNodeVerifySub');
 
-        const isVerified = u.verified === true;
-        if (nDl) nDl.className = 'node-icon ' + (u.assetName ? 'active' : '');
-        if (nAssetTitle) nAssetTitle.textContent = u.assetName ? u.assetName : '安装包';
-        if (nAssetSub) nAssetSub.textContent = u.hasUpdate ? ('v' + valOrUnknown(u.latestVersion)) : '已是最新';
-        if (arrVer) arrVer.classList.toggle('active', isVerified);
-        if (nVer) nVer.className = 'node-icon ' + (isVerified ? 'active' : 'warn');
+        const isVerified = u.verified === true && u.signed;
+        const status = !u.checkedAt ? '尚未检查' : u.hasUpdate ? '有新版本' :
+          u.fromMirror ? '镜像未发现新版' : u.latestVersion === u.currentVersion ? '已是最新' : '本机版本较新';
+        document.getElementById('manifestStatus').textContent = u.signed ? '签名有效' : u.checkedAt ? '仅查询版本' : status;
+        document.getElementById('manifestIcon').classList.toggle('active', !!u.signed);
+        document.getElementById('feedInfo').textContent = u.checkedAt ? '检查时间 ' + u.checkedAt + ' · 来源 ' + u.origin +
+          (u.fromMirror ? ' · 主仓库暂不可达，镜像可能有延迟' : '') + (u.source ? ' · 下载线路 ' + u.source : '') : '';
+        const dl = document.getElementById('btnUpdateDownload');
+        dl.disabled = state.preview || !u.hasUpdate || !u.signed || dl.classList.contains('is-loading');
+        if (nDl) nDl.className = 'node-icon ' + (isVerified ? 'active' : '');
+        if (nAssetTitle) nAssetTitle.textContent = u.assetName || '安装包';
+        if (nAssetSub) nAssetSub.textContent = isVerified ? '已下载' : status;
+        if (arrVer) arrVer.classList.toggle('active', !!isVerified);
+        if (nVer) nVer.className = 'node-icon ' + (isVerified ? 'active' : '');
         if (nVerSub) nVerSub.textContent = isVerified ? '已通过' : '待校验';
-
         if (hasUpBadge) {
-          hasUpBadge.className = 'tag ' + (u.hasUpdate ? 'warning' : 'success');
-          hasUpBadge.textContent = u.hasUpdate ? '有新版本' : '已是最新';
+          hasUpBadge.className = 'tag ' + (u.hasUpdate ? 'warning' : '');
+          hasUpBadge.textContent = status;
         }
         if (curVer) curVer.textContent = valOrUnknown(u.currentVersion);
         if (latVer) latVer.textContent = valOrUnknown(u.latestVersion);
         if (assetTxt) assetTxt.textContent = valOrUnknown(u.assetName);
         if (shaTxt) shaTxt.textContent = valOrUnknown(u.sha256);
 
-        // HARD SECURITY GATE: verified === false MUST disable apply button
-        if (applyBtn) {
-          applyBtn.disabled = !isVerified;
-        }
-        if (verTxt) {
-          verTxt.innerHTML = isVerified
-            ? (u.unverified === true
-                ? '<span class="tag warning" title="未取到 GitHub 官方 sha256，仅校验了直链来源与文件头">已下载 · 未校验哈希</span>'
-                : '<span class="tag success" title="sha256 校验通过">校验通过</span>')
-            : '<span class="tag danger" title="verified: false">待校验</span>';
-        }
+        if (applyBtn) applyBtn.disabled = state.preview || !isVerified || applyBtn.classList.contains('is-loading');
+        if (verTxt) verTxt.textContent = isVerified ? '签名及哈希已通过' : '尚未校验安装包';
         if (notesBox) {
           notesBox.textContent = valOrUnknown(u.releaseNotes);
         }
@@ -1882,7 +1692,32 @@
       /* =======================================================================
          SECTION 6: MODAL, NAVIGATION, KEYBOARD & EVENT DELEGATION
          ======================================================================= */
+      function renderAbout(data) {
+        document.getElementById('aboutVersion').textContent = 'v' + data.version;
+        for (const id of ['authorFace', 'groupFace4', 'groupFace5']) {
+          if (!data[id]) continue;
+          const img = document.getElementById(id);
+          if (img.src === data[id] && img.naturalWidth) continue;
+          img.onload = () => { img.hidden = false; };
+          img.onerror = () => { img.hidden = true; };
+          img.src = data[id];
+        }
+        document.getElementById('aboutRepos').innerHTML = data.repos.map(repo =>
+          '<div class="about-repo"><strong>' + escapeHtml(repo.name) + '</strong><span>' + escapeHtml(repo.url) +
+          '</span><button class="btn btn-secondary" data-action="about.open" data-key="' + escapeHtml(repo.key) + '">打开 ↗</button></div>').join('');
+      }
+      function resumeAnimations() {
+        if (isPageHidden || motionPaused || isWindowMinimized) return;
+        if (state.currentPage === 'device') {
+          window.__resumeTilt?.();
+          renderSensorsSection();
+        }
+        if (state.currentPage === 'power') window.__ensurePowerAnimLoop?.();
+      }
       function switchPage(pageId) {
+        if (pageId !== state.currentPage) resetLatch();
+        if (pageId === 'about') sendCmd('about.load', {});
+
         state.currentPage = pageId;
         document.querySelectorAll('.view-panel').forEach(panel => {
           panel.classList.toggle('active', panel.id === 'view-' + pageId);
@@ -1903,6 +1738,7 @@
         /* 更新页的下载源下拉：用缓存的 settings.state 再兜一次，
            覆盖「事件早到」「页面重渲染」两种情况，写入逻辑只有 applySettingsState 一处。 */
         if (pageId === 'update') applySettingsState();
+        resumeAnimations();
       }
 
       function applyThemeVisual(theme) {
@@ -1915,11 +1751,12 @@
         const edTag = document.getElementById('gpu3dEditionTag');
         const plateTxt = document.getElementById('gpu3dPlateText');
         if (edTag) edTag.textContent = theme === 'light' ? 'WHITE FROST 3X' : 'OBSIDIAN 3X';
-        if (plateTxt) plateTxt.textContent = theme === 'light' ? 'WHITE FROST · TRIPLE FAN OC' : 'OBSIDIAN GOLD · TRIPLE FAN OC';
+        if (plateTxt) plateTxt.textContent = theme === 'light' ? '90HX STUDIO · FROST' : '90HX STUDIO · GOLD';
       }
 
       function togglePerfLowMode() {
         isPerfLow = !isPerfLow;
+        resumeAnimations();
         perfLowManual = true;   // 用户主动选择，禁止自动改回去
         document.body.classList.toggle('perf-low', isPerfLow);
         const btn = document.getElementById('btnTogglePerfLow');
@@ -1927,13 +1764,6 @@
         if (btn) btn.classList.toggle('active', isPerfLow);
         if (lbl) lbl.textContent = isPerfLow ? '低功耗已开' : '标准动效';
         showToast(isPerfLow ? '已开启低功耗渲染模式' : '已恢复标准动效模式', 'info');
-      }
-
-      function getDlssPreflightPayload() {
-        const gameDir = (document.getElementById('dlssGameDirInput') || {}).value || '';
-        const proxyName = (document.getElementById('dlssProxySelect') || {}).value || 'nvngx.dll';
-        const injectRe = ((document.getElementById('dlssReFrameworkSelect') || {}).value === 'true');
-        return { gameDir: gameDir.trim(), proxyName: proxyName, injectReFramework: injectRe };
       }
 
       /* RESET 输入草稿：误按 Esc 关掉弹窗不该把已经手打的内容清掉，
@@ -1953,24 +1783,24 @@
         const confirmBtn = document.getElementById('modalConfirmBtn');
 
         if (!modal) return;
+        const gpu = selectedSpoofGpu();
+        if (confirmType?.startsWith('spoof.') && !gpu) return showToast('请先选择已识别的 CMP 显卡', 'warn');
         resetWrap.style.display = 'none';
         if (resetInput) resetInput.value = resetConfirmDraft;
         if (confirmBtn) confirmBtn.disabled = false;
 
         if (confirmType === 'unlock.install') {
+          if (unavailableReason()) return showToast(unavailableReason(),'warn');
           if (!state.safetyCoverOpen) {
             showToast('请先点击掀开红黑斜纹机械安全保护盖！', 'warn');
             return;
           }
-          const usbVal = (document.getElementById('unlockUsbSelect') || {}).value || '';
-          const payload = { cardType: state.selectedUnlockCard, channel: state.selectedUnlockChannel };
-          if (state.selectedUnlockChannel === 'B') {   // C 未接线，不再发 usbDrive
-            payload.usbDrive = usbVal;
-          }
+          if (state.selectedUnlockCard !== '90HX' || !['A','B'].includes(state.selectedUnlockChannel)) return;
+          const payload = { cardType: '90HX', channel: state.selectedUnlockChannel };
           titleEl.textContent = '确认执行固件引导注入';
           chgEl.textContent = '针对卡型 [' + payload.cardType + '] 执行通道 [' + payload.channel + '] 引导载荷部署与 BCD 引导项配置。';
           impEl.textContent = '解除 PCIe 链路代数与计算模式限制；若引导配置异常将触发 BCD 备份回退。';
-          revEl.textContent = '可通过恢复引导或系统快照无损撤销。';
+          revEl.textContent = '请先备份系统。驱动快照无法恢复引导。';
           rebEl.textContent = '是（引导层修改需重启系统后在 UEFI 阶段生效）。';
           state.pendingConfirm = { action: 'unlock.install', payload: payload, triggerBtn: triggerEl };
         } else if (confirmType === 'unlock.rollback') {
@@ -1987,27 +1817,28 @@
             showToast('请先选择目标伪装型号', 'warn');
             return;
           }
-          const payload = { gpuSlot: Number(state.selectedSpoofSlot) || 0, targetName: targetName };
-          titleEl.textContent = '确认应用显卡伪装';
-          chgEl.textContent = '修改槽位 #' + payload.gpuSlot + ' 的 HKLM 驱动类注册表项 DriverDesc 为 [' + targetName + ']。';
-          impEl.textContent = '自动触发显卡驱动免重启重载，设备管理器与游戏立即识别新型号。';
-          revEl.textContent = '支持一键还原出厂型号名或通过快照回滚。';
-          rebEl.textContent = '否（支持 PnP 免重启热重载；若被占用则提示重启）。';
+          const payload = { gpuSlot: Number(gpu.slot), deviceKey: gpu.key, targetName };
+          titleEl.textContent = '确认修改显卡显示名';
+          chgEl.textContent = gpu.detectedModel + ' · ' + valOrUnknown(gpu.bus) + ' → ' + targetName;
+          impEl.textContent = '仅修改选中设备的驱动显示名和适配器描述，硬件身份保持不变。';
+          revEl.textContent = '建议先创建快照，以便完整还原原始值。';
+          rebEl.textContent = '部分软件需重新启动才能看到新名称。';
           state.pendingConfirm = { action: 'spoof.apply', payload: payload, triggerBtn: triggerEl };
         } else if (confirmType === 'snapshot.restore') {
           const snapId = triggerEl.dataset.snapshotId || '';
           titleEl.textContent = '确认回滚系统快照';
-          chgEl.textContent = '将注册表键值与引导配置恢复至快照 [' + snapId + '] 备份时的完整状态。';
-          impEl.textContent = '该快照创建之后的所有伪装或解锁改动将被覆盖。';
+          chgEl.textContent = '将显卡驱动属性恢复至快照 [' + snapId + '] 备份时的完整状态。';
+          impEl.textContent = '仅还原快照内有设备标识的驱动属性。系统引导将保持原样。';
           revEl.textContent = '建议回滚前先创建当前状态快照以便双向切换。';
-          rebEl.textContent = '视快照包含的引导项改动而定（纯注册表无需重启，含 BCD 改动需重启）。';
+          rebEl.textContent = '部分驱动属性需要重启后生效。';
           state.pendingConfirm = { action: 'snapshot.restore', payload: { snapshotId: snapId }, triggerBtn: triggerEl };
         } else if (confirmType === 'dlss.remove') {
           const gameDir = ((document.getElementById('dlssGameDirInput') || {}).value || '').trim();
           titleEl.textContent = '确认移除 DLSS 补丁';
-          chgEl.textContent = '删除目录 [' + (gameDir || '未指定') + '] 下部署的代理 DLL 与帧生成运行库文件。';
-          impEl.textContent = '游戏将恢复为原厂纯净渲染管线，不再启用社区解锁插帧。';
-          revEl.textContent = '可随时点击 [一键部署到游戏] 重新注入。';
+          if (!gameDir) return showToast('请先选择旧版游戏目录', 'warn');
+          chgEl.textContent = '将 [' + gameDir + '] 内旧版记录的代理与帧生成运行库移至同目录的 HX-Backup 备份文件夹。';
+          impEl.textContent = '仅停用有部署记录的组件。未记录的游戏文件和其他模组保持原样。';
+          revEl.textContent = '退出游戏后可将备份中的文件移回原位置。备份路径见审计日志。';
           rebEl.textContent = '否（重启游戏即可生效）。';
           state.pendingConfirm = { action: 'dlss.remove', payload: { gameDir: gameDir }, triggerBtn: triggerEl };
         } else if (confirmType === 'overlay.restore') {
@@ -2018,9 +1849,9 @@
           rebEl.textContent = '否（重启 NVIDIA App 即可生效）。';
           state.pendingConfirm = { action: 'overlay.restore', payload: {}, triggerBtn: triggerEl };
         } else if (confirmType === 'factory.reset') {
-          titleEl.textContent = '确认执行紧急出厂重置';
-          chgEl.textContent = '清除全部显卡伪装注册表项、卸载全部 EFI 引导载荷、恢复原始 BCD 引导、移除省电计划任务。';
-          impEl.textContent = '所有显卡与引导配置回到出厂初始状态。';
+          titleEl.textContent = '确认重置设备设置';
+          chgEl.textContent = '恢复当前已识别的 CMP 显卡显示名，并移除本软件的旧节能计划任务。';
+          impEl.textContent = '此操作影响在场的 CMP 显卡，系统引导及其备份保持不变。';
           revEl.textContent = '不可直接撤销（除非手动重新配置各项功能）。';
           rebEl.textContent = '是（重置完成后强烈建议重启系统）。';
           resetWrap.style.display = 'block';
@@ -2038,25 +1869,11 @@
         } else if (confirmType === 'snapshot.delete') {
           const snapId = (triggerEl && triggerEl.dataset) ? (triggerEl.dataset.snapshotId || '') : '';
           titleEl.textContent = '确认删除该还原点';
-          chgEl.textContent = '从快照清单中永久删除还原点 [' + (snapId || '未指定') + ']，连同它备份的注册表键值与引导配置。';
+          chgEl.textContent = '从快照清单中永久删除还原点 [' + (snapId || '未指定') + ']，连同它记录的驱动属性。';
           impEl.textContent = '删除后无法再回滚到这个还原点记录的状态；其它快照不受影响。';
           revEl.textContent = '不可直接撤销（重新创建快照记住的是「当前」状态，不是当时状态）。';
           rebEl.textContent = '否（删除后立即生效）。';
           state.pendingConfirm = { action: 'snapshot.delete', payload: { snapshotId: snapId }, triggerBtn: triggerEl };
-        } else if (confirmType === 'unlock.toolkit') {
-          const card = (triggerEl && triggerEl.dataset && triggerEl.dataset.card) ? triggerEl.dataset.card : '40HX';
-          const op = (triggerEl && triggerEl.dataset && triggerEl.dataset.op) ? triggerEl.dataset.op : 'check';
-          const isUninstall = op === 'uninstall';
-          titleEl.textContent = isUninstall ? ('确认卸载 ' + card + ' 查询工具') : ('确认安装 ' + card + ' 查询工具');
-          chgEl.textContent = isUninstall
-            ? ('从系统目录移除已部署的 ' + card + ' 查询工具，并注销随装注册的驱动与服务项。')
-            : ('把 ' + card + ' 查询工具释放到系统目录，并注册对应的驱动与服务项。');
-          impEl.textContent = isUninstall
-            ? '卸载后该卡的实时状态查询入口失效，直到重新安装工具才恢复。'
-            : '会改动系统目录并写入驱动/服务注册项，安全软件可能拦截，安装过程中请勿断电。';
-          revEl.textContent = isUninstall ? '可重新点击 [解锁安装] 再次部署。' : '可随时点击 [卸载还原] 移除工具。';
-          rebEl.textContent = isUninstall ? '否（服务停止后即生效，必要时重启确认）。' : '建议重启（驱动与服务重新注册后重新枚举设备）。';
-          state.pendingConfirm = { action: 'unlock.toolkit', payload: { card: card, op: op }, triggerBtn: triggerEl };
         } else if (confirmType === 'spoof.restore') {
           const slot = Number(state.selectedSpoofSlot) || 0;
           titleEl.textContent = '确认恢复出厂显卡型号';
@@ -2064,7 +1881,7 @@
           impEl.textContent = '设备管理器与游戏会按原厂型号重新识别，针对伪装型号调好的覆盖/插帧配置可能失效。';
           revEl.textContent = '可重新选择目标型号再次应用伪装。';
           rebEl.textContent = '是（出厂型号名需重启系统后才完全生效）。';
-          state.pendingConfirm = { action: 'spoof.restore', payload: { gpuSlot: slot }, triggerBtn: triggerEl };
+          state.pendingConfirm = { action: 'spoof.restore', payload: { gpuSlot: slot, deviceKey: gpu.key }, triggerBtn: triggerEl };
         }
 
         modal.classList.add('open');
@@ -2079,6 +1896,7 @@
         const modal = document.getElementById('actionModal');
         const resetInput = document.getElementById('modalResetConfirmInput');
         if (modal) modal.classList.remove('open');
+        resetLatch();
         state.pendingConfirm = null;
         if (reason === 'cancel' || reason === 'execute') {
           resetConfirmDraft = '';
@@ -2189,6 +2007,8 @@
         wrap.className = 'hx-select';
         /* 继承原 select 上的宽度约束，避免布局跳变 */
         if (sel.style.maxWidth) wrap.style.maxWidth = sel.style.maxWidth;
+        if (sel.id === 'deviceSelector') wrap.style.maxWidth = '300px';
+        if (sel.style.flex) wrap.style.flex = sel.style.flex;
         if (sel.style.width && sel.style.width !== '100%') wrap.style.width = sel.style.width;
 
         sel.parentNode.insertBefore(wrap, sel);
@@ -2290,6 +2110,13 @@
         }
 
         switch (action) {
+          case 'about.open':
+            sendCmd('about.open', { key: target.dataset.key }, target);
+            break;
+          case 'about.copy':
+            navigator.clipboard.writeText(document.getElementById(target.dataset.field).textContent)
+              .then(() => showToast('已复制', 'success'), () => showToast('请手动复制号码', 'warn'));
+            break;
           case 'nav.switch': {
             const navPage = target.dataset.page;
             if (navPage) switchPage(navPage);
@@ -2297,15 +2124,6 @@
                不查的话日志页永远是空的。 */
             if (navPage === 'logs') {
               sendCmd('logs.query', { offset: 0, limit: 200, level: state.logsFilterLevel }, target);
-            }
-            /* DLSS 页仍是内测能力，每次进入都给一次风险提示 */
-            if (navPage === 'dlss') {
-              showToast('DLSS 5 / 帧生成 属于内测功能，可能不稳定；异常请反馈', 'warn');
-            }
-            /* 动态节能已暂停：页面仍可查看（方便用户看到旧状态并关闭守护），
-               但不接受新的节能设置 */
-            if (navPage === 'power') {
-              showToast('动态节能已暂停：近期多位用户反馈会导致风扇不转，本版本已禁用', 'warn');
             }
             break;
           }
@@ -2338,49 +2156,39 @@
             }
             break;
           }
-          case 'ui.toggleSafetyCover': {
-            const cover = document.getElementById('safetyCover');
-            state.safetyCoverOpen = !state.safetyCoverOpen;
-            if (cover) {
-              cover.classList.toggle('open', state.safetyCoverOpen);
-              const holder = cover.closest('.safety-cover-container');
-              if (holder) holder.classList.toggle('armed', state.safetyCoverOpen);
-              // 文案跟着变：掀开后提示可以再点一次合上
-              const lbl = cover.querySelector('.safety-cover-label span');
-              if (lbl) lbl.textContent = state.safetyCoverOpen ? '合上保护盖' : '掀开保护盖';
-              cover.setAttribute('aria-label', state.safetyCoverOpen ? '合上保护盖' : '掀开保护盖');
-            }
-            showToast(state.safetyCoverOpen ? '机械安全盖已掀开，可执行引导操作' : '机械安全盖已闭合', 'warn');
+          case 'ui.toggleSafetyCover':
+            setLatch(!state.safetyCoverOpen);
             break;
-          }
-          case 'unlock.toolkit': {
-            const toolkitOp = target.dataset.op || 'check';
-            // check 只是读状态，无副作用，不打扰用户；
-            // install / uninstall 会改动系统目录与驱动服务项，必须先过危险确认。
-            if (toolkitOp === 'install' || toolkitOp === 'uninstall') {
-              openDangerConfirmModal('unlock.toolkit', target);
-              break;
-            }
-            sendCmd('unlock.toolkit', { card: target.dataset.card || '40HX', op: toolkitOp }, target);
+          case 'unlock.export40':
+            if (state.selectedUnlockCard !== '40HX' || !state.safetyCoverOpen || unavailableReason()) break;
+            resetLatch();
+            sendCmd('unlock.export40', {}, target);
+            break;
+          case 'unlock.query40': {
+            const result = document.getElementById('query40Result');
+            result.textContent = '正在查询 40HX…';
+            resetLatch();
+            sendCmd('unlock.query40', {}, target).then(reply => {
+              const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+              result.textContent = reply.ok && reply.data?.result
+                ? time + ' · ' + reply.data.result
+                : reply.error?.message || '未收到设备信息，请重新查询。';
+            });
             break;
           }
           case 'unlock.selectCard': {
-            const card = target.dataset.card || '90HX';
-            if (card === '50HX') {
-              showToast('CMP 50HX 暂未验证解锁，仅 90HX / 40HX 可用', 'error');
-              break;
-            }
-            // 选择态必须在前端立刻生效，否则点完没有任何视觉反馈
+            const card = target.dataset.card;
+            if (!['90HX', '40HX'].includes(card)) break;
+            resetLatch();
             state.selectedUnlockCard = card;
-            document.querySelectorAll('.seg-btn[data-card]').forEach(function (b) {
-              b.classList.toggle('active', b === target);
-            });
-            applyUnlockCardLayout(card);
-            sendCmd('unlock.selectCard', { card: card }, target);
+            state.unlockError = null;
+            state.unlockStatus = state.unlockState ? 'ready' : 'loading';
+            renderUnlockPage();
             break;
           }
           case 'unlock.selectChannel':
             if (target.classList.contains('disabled')) return;
+            resetLatch();
             state.selectedUnlockChannel = target.dataset.channel || 'A';
             renderUnlockPage();
             break;
@@ -2405,12 +2213,17 @@
               sendCmd(pc.action, pc.payload, pc.triggerBtn);
             }
             break;
-          case 'settings.save': {
-            const g = function (id) { return document.getElementById(id); };
-            sendCmd('settings.save', {
-              downloadProxy: g('cfgDownloadProxy') ? g('cfgDownloadProxy').value : '',
-              updateManifestUrl: g('cfgUpdateManifestUrl') ? g('cfgUpdateManifestUrl').value.trim() : ''
-            }, target);
+          case 'settings.save':
+            sendCmd(action, {updateSource: document.getElementById('cfgUpdateSource').value},target);
+            break;
+          case 'update.cancel':
+            sendCmd(action, {},target);
+            break;
+          case 'update.download': {
+            const value = document.getElementById('cfgUpdateSource').value;
+            if (value !== state.settingsState?.updateSource) {
+              sendCmd('settings.save', {updateSource:value},target).then(r => { if(r.ok) beginDownload(target); });
+            } else beginDownload(target);
             break;
           }
           case 'device.refresh':
@@ -2440,14 +2253,10 @@
             break;
           case 'logs.export':
           case 'update.check':
-          case 'update.download':
           case 'update.apply':
           case 'window.min':
           case 'window.max':
           case 'window.close':
-            if (action === 'window.min') {
-              isWindowMinimized = !isWindowMinimized;
-            }
             sendCmd(action, {}, target);
             break;
           case 'spoof.restore':
@@ -2473,56 +2282,6 @@
               renderPowerPage();
             }
             sendCmd('power.setPreset', { preset: preset });
-            break;
-          }
-          case 'dlss.preflight':
-            sendCmd('dlss.preflight', getDlssPreflightPayload(), target);
-            break;
-          case 'dlss.deploy': {
-            const base = getDlssPreflightPayload();
-            // LOCKED KEYS PER V2_REVIEW_VERDICT.md SECTION 6-#2: { optLevel, maxFrames, engine, preset, srMode }
-            const payload = {
-              gameDir: base.gameDir,
-              proxyName: base.proxyName,
-              injectReFramework: base.injectReFramework,
-              options: {
-                optLevel: (document.getElementById('dlssOptLevel') || {}).value || '1',
-                maxFrames: (document.getElementById('dlssMaxFrames') || {}).value || '4',
-                engine: (document.getElementById('dlssEngine') || {}).value || 'fsr3',
-                preset: (document.getElementById('dlssPreset') || {}).value || 'C',
-                srMode: (document.getElementById('dlssSrMode') || {}).value || 'quality'
-              }
-            };
-            const cbF = document.getElementById('dlssCbFrame');
-            const cbU = document.getElementById('dlssCbUnlock');
-            payload.frame = cbF ? cbF.checked : true;
-            payload.unlock = cbU ? cbU.checked : false;
-            if (payload.unlock && cbU && cbU.disabled) {
-              showToast('DLSS 5 资源包未内置，请先获取资源包再部署', 'error');
-              break;
-            }
-            if (!payload.frame && !payload.unlock) {
-              showToast('请至少勾选一个组件', 'warn');
-              break;
-            }
-            sendCmd('dlss.deploy', payload, target);
-            break;
-          }
-          case 'dlss.checkUpdate': {
-            const mIdx = parseInt((document.getElementById('dlssMirrorSelect') || {}).value, 10) || 0;
-            const mirSel = document.getElementById('dlssMirrorSelect');
-            // 先把进度条归零并显示，宿主推算进事件
-            try {
-              const w = document.getElementById('dlssProgressWrap');
-              const f = document.getElementById('dlssProgressFill');
-              const pe = document.getElementById('dlssProgressPercent');
-              const st = document.getElementById('dlssProgressStage');
-              if (w) w.classList.add('active');
-              if (f) { f.style.width = '0%'; f.classList.add('indeterminate'); }
-              if (pe) pe.textContent = '进行中';
-              if (st) st.textContent = '检查资源包…';
-            } catch (e) { }
-            sendCmd('dlss.checkUpdate', { mirror: mirSel ? mirSel.value : '' }, target);
             break;
           }
           case 'dialog.browse': {
@@ -2610,19 +2369,21 @@
         const target = e.target.closest('[data-action-change]');
         if (!target) return;
         const act = target.dataset.actionChange;
-        if (act === 'spoof.selectSlot') {
-          state.selectedSpoofSlot = parseInt(target.value, 10) || 0;
+        if (act === 'device.select') {
+          sendCmd('device.select', { deviceKey: target.value }).then(r => {
+            if (!r.ok) {
+              target.value = state.deviceSnapshot?.gpu?.key || '';
+              if (target.parentElement.__hxMenu) buildHxSelectMenu(target.parentElement);
+            }
+          });
+        } else if (act === 'spoof.selectSlot') {
+          state.selectedSpoofSlot = Number(target.value);
+          state.selectedSpoofTarget = selectedSpoofGpu()?.targetName || '';
+          renderSpoofModelsDropdown();
           renderSpoofPage();
         } else if (act === 'spoof.selectModel') {
           state.selectedSpoofTarget = target.value;
           renderSpoofPage();
-        } else if (act === 'dlss.changeMaxFrames') {
-          const mf = target.value || '4';
-          const genCount = Math.max(1, (parseInt(mf, 10) || 4) - 1);
-          const badge = document.getElementById('dlssPipelineBadge');
-          const sub = document.getElementById('dlssPipelineModeSub');
-          if (badge) badge.textContent = mf + 'X 多帧生成管线';
-          if (sub) sub.textContent = '当前倍率: ' + mf + 'X (每帧生成 ' + genCount + ' 帧)';
         }
       });
 
@@ -2670,6 +2431,7 @@
       // Visibility state listener (Section 7 requirement: pause rAF when hidden)
       document.addEventListener('visibilitychange', () => {
         isPageHidden = document.visibilityState === 'hidden';
+        resumeAnimations();
       });
 
       // 3D GPU Card Continuous 16s Orbit (-24deg..-6deg, 12deg..2deg) — no inline transform jump on explode
@@ -2684,12 +2446,15 @@
         let curRY = -18, curRX = 8, curRZ = -1, curScale = 1, curLiftY = 0;
         let orbitPhase = -0.75;
         let lastTs = performance.now();
-        /* 性能守卫：帧率采样 + 失焦暂停标记 */
-        let perfFrames = 0;
-        let perfAccumMs = 0;
-        let windowBlurred = false;
-        window.addEventListener('blur', () => { windowBlurred = true; });
-        window.addEventListener('focus', () => { windowBlurred = false; });
+        /* 帧率采样 */
+        let perfFrames = 0, perfAccumMs = 0;
+        let scheduled = false;
+        function schedule3d() {
+          if (scheduled) return;
+          scheduled = true;
+          requestAnimationFrame(now => { scheduled = false; tick3d(now); });
+        }
+        window.__resumeTilt = schedule3d;
 
         stage.addEventListener('mouseenter', () => {
           if (isPerfLow) return;
@@ -2729,8 +2494,12 @@
         let perfWarmup = true;        // 首个窗口不计：页面刚挂载时必然偏慢
 
         function tick3d(now) {
-          const rawDt = now - lastTs;
-          const dt = Math.min(0.05, Math.max(0.001, rawDt / 1000));
+          if (motionPaused || isPageHidden || isWindowMinimized || state.currentPage !== 'device' || (isPerfLow && !perfLowAuto)) {
+            lastTs = 0;
+            return;
+          }
+          const rawDt = lastTs ? Math.min(80, now - lastTs) : 16;
+          const dt = Math.min(.05, rawDt / 1000);
           lastTs = now;
 
           perfFrames++;
@@ -2750,7 +2519,7 @@
                 document.body.classList.add('perf-low');
                 try { showToast('持续渲染压力较大，已临时切到低功耗动效', 'info'); } catch (e) {}
               }
-            } else if (avgMs < 16) {
+            } else if (avgMs < 19) {
               perfGood++;
               perfBad = 0;
               if (perfGood >= 3 && isPerfLow && !perfLowManual) {
@@ -2767,18 +2536,6 @@
             perfFrames = 0;
           }
 
-          /* 原此处有一条「高刷节流」：rawDt < 13ms（≈77fps 以上）就直接 return，
-             不重写 transform。注释说「慢速环绕肉眼看不出差别」，但实际是致命的：
-             窗口小时渲染很轻，帧间隔稳定低于 13ms → 每一帧都被跳过 →
-             显卡永远不动、鼠标跟随也无效（跟随同样只在这里写 transform）。
-             全屏后渲染变重、帧间隔超过 13ms，反而正常——这正是
-             「放大就能转」的原因。
-             每帧写一次 transform 的开销可以忽略，正确性优先，直接去掉。
-          */
-
-          /* 不再因窗口失焦而暂停：用户点了别的窗口后模型会僵在原地，
-             看起来像卡死。浏览器在窗口不可见时会自行降低 rAF 频率，
-             不需要我们再拿 windowBlurred 去挡。 */
           if (!isPageHidden && !isWindowMinimized && !isPerfLow && state.currentPage === 'device') {
             let targetRY, targetRX, targetRZ, targetScale, targetLiftY;
 
@@ -2797,7 +2554,7 @@
               targetLiftY = -1;
             }
 
-            const damping = isHovering ? 0.14 : 0.08;
+            const damping = 1 - Math.exp(-dt * (isHovering ? 10 : 5));
             curRY += (targetRY - curRY) * damping;
             curRX += (targetRX - curRX) * damping;
             curRZ += (targetRZ - curRZ) * damping;
@@ -2811,9 +2568,9 @@
               'rotateY(' + curRY.toFixed(2) + 'deg) ' +
               'rotateZ(' + curRZ.toFixed(2) + 'deg)';
           }
-          requestAnimationFrame(tick3d);
+          schedule3d();
         }
-        requestAnimationFrame(tick3d);
+        schedule3d();
       })();
 
       // Auto-Running Multi-Mode Power Reactor & Spectrum Waveform Engine (Sleep / Adaptive / Turbo)
@@ -3200,7 +2957,7 @@
             }
           }
 
-          if (!isPerfLow && !isPageHidden && !isWindowMinimized && state.currentPage === 'power') {
+          if (!motionPaused && !isPerfLow && !isPageHidden && !isWindowMinimized && state.currentPage === 'power') {
             powerRaf = requestAnimationFrame(drawPowerWaveFrame);
           } else {
             powerRaf = null;
@@ -3208,16 +2965,20 @@
         }
 
         window.__ensurePowerAnimLoop = function() {
-          if (!powerRaf && !isPerfLow && !isPageHidden && !isWindowMinimized) {
+          if (!motionPaused && state.currentPage === "power" && !powerRaf && !isPerfLow && !isPageHidden && !isWindowMinimized) {
             powerRaf = requestAnimationFrame(drawPowerWaveFrame);
           }
         };
 
+        let resizeTimer;
         window.addEventListener('resize', () => {
-          aw = ambientCanvas.width = window.innerWidth;
-          ah = ambientCanvas.height = window.innerHeight;
-          drawStaticAmbient();
-          syncFireCanvasSize();
+          clearTimeout(resizeTimer);
+          resizeTimer = setTimeout(() => {
+            aw = ambientCanvas.width = window.innerWidth;
+            ah = ambientCanvas.height = window.innerHeight;
+            drawStaticAmbient();
+            syncFireCanvasSize();
+          }, 120);
         });
 
         drawStaticAmbient();
@@ -3227,7 +2988,7 @@
       })();
 
       /* =======================================================================
-         BOOT & HOST INITIALIZATION (800MS TIMEOUT FALLBACK PER SECTION 4.6)
+         BOOT & HOST INITIALIZATION
          ======================================================================= */
       if (hasHost) {
         window.chrome.webview.addEventListener('message', (e) => {
@@ -3246,593 +3007,13 @@
       renderLogsPage();
       renderUpdatePage();
 
-      setTimeout(() => {
-        sendCmd('app.init', {});
-        const firstPaintMs = Math.round(performance.now() - bootTimestamp);
-        sendCmd('app.ready', { ms: firstPaintMs });
-        if (!receivedAnyEvt) {
-          usingMock = true;
-          document.body.classList.add('is-mock');   // 常驻徽标：演示数据必须显眼
-          bootMockDataPipe();
-        }
-      }, hasHost ? 800 : 20);
-
-      /* =======================================================================
-         =======================================================================
-         演示数据，仅浏览器预览用 (MOCK DATA - FOR BROWSER PREVIEW ONLY)
-         删除下方 MOCK 对象后，页面自动保持空态/加载态，绝不白屏或报错。
-         =======================================================================
-         ======================================================================= */
-      var MOCK = {
-        theme: 'light',
-        deviceSnapshot: {
-          gpu: {
-            name: 'NVIDIA CMP 90HX',
-            model: 'CMP 90HX',
-            chip: 'GA102',
-            deviceId: '10DE:220D',
-            vram: '10GB GDDR6X',
-            driverVersion: '616.92',
-            bus: '0000:01:00.0',
-            pcieGen: '2',
-            pcieWidth: '16',
-            pcieFormatted: 'PCIe x16 2.0 (全速已解锁)',
-            isSpoofed: false,
-            displayName: 'NVIDIA CMP 90HX'
-          },
-          sensors: {
-            valid: true,
-            temp: 62,
-            fanPercent: 55,
-            powerDraw: 148.5,
-            powerLimit: 300,
-            powerMinLimit: 100,
-            powerDefaultLimit: 250,
-            powerMaxLimit: 320,
-            memUsedMB: 1024,
-            memTotalMB: 10240,
-            utilPercent: 18,
-            coreClock: 1710,
-            coreClockMax: 2100,
-            memClock: 9501,
-            memClockMax: 9501,
-            pstate: 'P0',
-            tempSlowdownC: 95,
-            tempShutdownC: 98
-          },
-          system: {
-            cpuName: 'AMD Ryzen 9 5900X',
-            cpuCores: '12 核 24 线程',
-            cpuClock: '3.70 GHz',
-            motherboard: 'B550M',
-            bios: '1.2.0.7',
-            memory: '32 GB',
-            os: 'Windows 11 26100',
-            uefi: true,
-            secureBoot: false,
-            hags: true,
-            uptime: '2 天 3 小时'
-          },
-          flags: {
-            isAdmin: true,
-            nvAppInstalled: true,
-            isPowerSaverRunning: true
-          }
-        },
-        gpuList: {
-          gpus: [
-            {
-              slot: 0,
-              detectedModel: 'CMP 90HX',
-              chip: 'GA102',
-              vram: '10GB GDDR6X',
-              currentDesc: 'NVIDIA CMP 90HX',
-              targetName: 'NVIDIA GeForce RTX 3080',
-              isSpoofed: false,
-              isComputeUnlocked: true,
-              isPcieUnlocked: true
-            }
-          ]
-        },
-        unlockState: {
-          mode: 'Mode1_DirectBoot',
-          modeLabel: '模式 1 · UEFI 直启',
-          detail: '已注入 NVPermissiveCompat.efi 到 ESP',
-          hasBackup: true,
-          isUefi: true,
-          secureBoot: false,
-          espMounted: true,
-          channels: [
-            { id: 'A', label: 'UEFI 直启', available: true, installed: true },
-            { id: 'B', label: 'UEFI Shell 链启', available: true, installed: false },
-            { id: 'C', label: 'U 盘引导', available: true, installed: false },
-            { id: 'D', label: '恢复官方引导', available: true, installed: false }
-          ],
-          usbDrives: [
-            { letter: 'E:\\', label: 'Kingston 32GB' },
-            { letter: 'F:\\', label: 'SanDisk EFI Boot 16GB' }
-          ]
-        },
-        spoofModels: {
-          groups: [
-            {
-              chip: 'GA102',
-              label: 'GA102（90HX / RTX 30 系 · 14 款）',
-              models: [
-                'NVIDIA GeForce RTX 3090 Ti', 'NVIDIA GeForce RTX 3090', 'NVIDIA GeForce RTX 3080 Ti',
-                'NVIDIA GeForce RTX 3080', 'NVIDIA GeForce RTX 3080 12GB', 'NVIDIA RTX A6000',
-                'NVIDIA RTX A5000', 'NVIDIA RTX A4500', 'NVIDIA A40', 'NVIDIA A10',
-                'NVIDIA A10G', 'NVIDIA CMP 90HX', 'NVIDIA Tesla T40', 'NVIDIA Quadro RTX 8000 (Compat)'
-              ]
-            },
-            {
-              chip: 'GA104',
-              label: 'GA104（70HX / RTX 30 系 · 14 款）',
-              models: [
-                'NVIDIA GeForce RTX 3070 Ti', 'NVIDIA GeForce RTX 3070', 'NVIDIA GeForce RTX 3060 Ti',
-                'NVIDIA GeForce RTX 3080 Laptop GPU', 'NVIDIA GeForce RTX 3070 Ti Laptop GPU',
-                'NVIDIA GeForce RTX 3070 Laptop GPU', 'NVIDIA RTX A4000', 'NVIDIA RTX A3000',
-                'NVIDIA RTX A2000 12GB', 'NVIDIA A16', 'NVIDIA A2', 'NVIDIA CMP 70HX',
-                'NVIDIA GeForce RTX 3060 GA104', 'NVIDIA RTX 4000 SFF Ada (Compat)'
-              ]
-            },
-            {
-              chip: 'TU102',
-              label: 'TU102（50HX / RTX 20 系 · 13 款）',
-              models: [
-                'NVIDIA GeForce RTX 2080 Ti', 'NVIDIA TITAN RTX', 'NVIDIA Quadro RTX 8000',
-                'NVIDIA Quadro RTX 6000', 'NVIDIA GeForce RTX 2080 Ti SUPER (Engineering)',
-                'NVIDIA Tesla T40 (TU102)', 'NVIDIA GRID RTX 8000', 'NVIDIA GRID RTX 6000',
-                'NVIDIA CMP 50HX', 'NVIDIA Quadro RTX 6000 Passive', 'NVIDIA Quadro RTX 8000 Passive',
-                'NVIDIA GeForce RTX 2080 Ti Rev.A', 'NVIDIA TITAN RTX Passive'
-              ]
-            },
-            {
-              chip: 'TU106',
-              label: 'TU106（40HX / RTX 20 系 · 14 款）',
-              models: [
-                'NVIDIA GeForce RTX 2070 SUPER', 'NVIDIA GeForce RTX 2070', 'NVIDIA GeForce RTX 2060 SUPER',
-                'NVIDIA GeForce RTX 2060 12GB', 'NVIDIA GeForce RTX 2060', 'NVIDIA GeForce RTX 2070 Max-Q',
-                'NVIDIA GeForce RTX 2060 Mobile', 'NVIDIA Quadro RTX 4000', 'NVIDIA Quadro RTX 3000',
-                'NVIDIA Tesla T4', 'NVIDIA CMP 40HX', 'NVIDIA GeForce RTX 2060 KO',
-                'NVIDIA Quadro RTX 4000 Max-Q', 'NVIDIA GRID T4-8Q'
-              ]
-            },
-            {
-              chip: 'TU116',
-              label: 'TU116（30HX / GTX 16 系 · 12 款）',
-              models: [
-                'NVIDIA GeForce GTX 1660 Ti', 'NVIDIA GeForce GTX 1660 SUPER', 'NVIDIA GeForce GTX 1660',
-                'NVIDIA GeForce GTX 1650 SUPER', 'NVIDIA GeForce GTX 1650 Ti', 'NVIDIA GeForce GTX 1650 (TU116)',
-                'NVIDIA GeForce GTX 1660 Ti Mobile', 'NVIDIA GeForce GTX 1660 Ti Max-Q',
-                'NVIDIA CMP 30HX', 'NVIDIA T1000 8GB', 'NVIDIA T600', 'NVIDIA Quadro T1000'
-              ]
-            },
-            {
-              chip: 'GA100',
-              label: 'GA100（170HX / 数据中心计算卡 · 9 款）',
-              models: [
-                'NVIDIA A100-PCIE-40GB', 'NVIDIA A100-PCIE-80GB', 'NVIDIA A100-SXM4-40GB',
-                'NVIDIA A100-SXM4-80GB', 'NVIDIA A100X', 'NVIDIA A30',
-                'NVIDIA CMP 170HX', 'NVIDIACMP 170HX 8GB', 'NVIDIA HGX A100'
-              ]
-            },
-            {
-              chip: 'AD102',
-              label: 'Ada（RTX 40 系 · 10 款）',
-              models: [
-                'NVIDIA GeForce RTX 4090', 'NVIDIA GeForce RTX 4080 SUPER', 'NVIDIA GeForce RTX 4080',
-                'NVIDIA GeForce RTX 4070 Ti SUPER', 'NVIDIA GeForce RTX 4070 Ti', 'NVIDIA GeForce RTX 4070 SUPER',
-                'NVIDIA GeForce RTX 4070', 'NVIDIA GeForce RTX 4060 Ti', 'NVIDIA GeForce RTX 4060 Ti 16GB',
-                'NVIDIA GeForce RTX 4060'
-              ]
-            },
-            {
-              chip: 'GB202',
-              label: 'Blackwell（RTX 50 系 · 6 款）',
-              models: [
-                'NVIDIA GeForce RTX 5090', 'NVIDIA GeForce RTX 5080', 'NVIDIA GeForce RTX 5070 Ti',
-                'NVIDIA GeForce RTX 5070', 'NVIDIA GeForce RTX 5060 Ti', 'NVIDIA GeForce RTX 5060'
-              ]
-            }
-          ],
-          recommended: 'NVIDIA GeForce RTX 3080'
-        },
-        spoofState: {
-          gpus: [
-            {
-              slot: 0,
-              detectedModel: 'CMP 90HX',
-              chip: 'GA102',
-              currentDesc: 'NVIDIA CMP 90HX',
-              isSpoofed: false,
-              targetName: 'NVIDIA GeForce RTX 3080'
-            }
-          ]
-        },
-        powerState: {
-          enabled: true,
-          running: true,
-          preset: 'adaptive',
-          idleSeconds: 8,
-          currentPstate: 'P8',
-          powerRange: { min: 100, default: 250, max: 320, current: 250 },
-          taskInstalled: true,
-          lastTrigger: '2026-10-20 17:22:31'
-        },
-        dlssState: {
-          localVersion: '0.4.0',
-          latestVersion: '0.4.2',
-          hasUpdate: true,
-          runtimeFound: true,
-          runtimePath: 'C:\\ProgramData\\CMP90HX_Toolbox\\dlss_runtime',
-          mirrors: [
-            { name: '高速镜像节点', latencyMs: 42, ok: true },
-            { name: '官方源节点', latencyMs: 320, ok: true }
-          ],
-          proxyCandidates: ['nvngx.dll', 'dxgi.dll', 'winmm.dll', 'version.dll'],
-          gameDir: 'D:\\SteamLibrary\\steamapps\\common\\BlackMythWukong\\b1\\Binaries\\Win64'
-        },
-        dlssPreflight: {
-          passed: true,
-          blockingCount: 0,
-          items: [
-            { key: 'gameDir', label: '游戏目录', ok: true, blocking: true, detail: '已就绪' },
-            { key: 'runtime', label: 'DLSS 运行库', ok: true, blocking: true, detail: 'v0.4.0 完整' },
-            { key: 'writeable', label: '写入权限', ok: true, blocking: true, detail: '可写' }
-          ]
-        },
-        overlayState: {
-          nvAppInstalled: true,
-          nvAppPath: 'C:\\Program Files\\NVIDIA Corporation\\NVIDIA app\\CEF\\NVIDIA app.exe',
-          patched: false,
-          backupExists: true,
-          cefCacheSize: '182 MB',
-          altRReady: false,
-          altZReady: false
-        },
-        dualState: {
-          hasRenderGpu: true,
-          renderGpuName: 'NVIDIA CMP 90HX',
-          renderGpuPciId: '10DE:220D',
-          hasDisplayGpu: true,
-          displayGpuName: 'AMD Radeon Graphics',
-          displayGpuPciId: '1002:1638',
-          hasVirtualGpu: false,
-          virtualGpuName: '',
-          boundGamesCount: 2,
-          hagsActive: true,
-          boundApps: [
-            { exePath: 'D:\\SteamLibrary\\steamapps\\common\\BlackMythWukong\\b1\\Binaries\\Win64\\b1-Win64-Shipping.exe', name: 'b1-Win64-Shipping.exe', addedAt: '2026-10-19' },
-            { exePath: 'D:\\SteamLibrary\\steamapps\\common\\Cyberpunk 2077\\bin\\x64\\Cyberpunk2077.exe', name: 'Cyberpunk2077.exe', addedAt: '2026-10-18' }
-          ]
-        },
-        maintenanceSnapshots: {
-          items: [
-            { id: 'snap-20261020-114208', label: '伪装前自动备份', createdAt: '2026-10-20 11:42:08', sizeBytes: 245760, kind: 'auto', restorable: true },
-            { id: 'snap-20261018-091532', label: '出厂基线备份', createdAt: '2026-10-18 09:15:32', sizeBytes: 512000, kind: 'factory', restorable: true }
-          ]
-        },
-        logsInitial: [
-          { at: '2026-10-20 17:20:01', level: 'audit', text: '已通过管理员权限启动，通信连接正常' },
-          { at: '2026-10-20 17:20:02', level: 'info', text: '硬件检测完成：槽位 #0 NVIDIA CMP 90HX (GA102)' },
-          { at: '2026-10-20 17:21:15', level: 'info', text: '引导状态检测完成：UEFI 直启已生效' },
-          { at: '2026-10-20 17:22:31', level: 'warn', text: '空闲达 8 秒阈值，已切换待机节能状态（功耗 36.5W）' }
-        ],
-        updateState: {
-          currentVersion: '6.2.1',
-          latestVersion: '6.1.2',
-          hasUpdate: true,
-          releaseNotes: '· 优化界面排版与图标细节\n· 支持 90HX/50HX/40HX 四通道解锁\n· 扩展 6 大架构 76 款显卡伪装型号\n· 增强更新包签名与完整性校验',
-          downloadUrl: '',
-          assetName: 'HXStudio_v6.1.2.exe',
-          sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-          verified: false
-        }
-      };
-
-      function bootMockDataPipe() {
-        if (typeof MOCK !== 'object' || !MOCK) return;
-        const pushEvt = (action, payload) => handleIncomingEnvelope({ kind: 'evt', id: null, action: action, payload: payload });
-        pushEvt('theme.apply', { theme: MOCK.theme });
-        pushEvt('device.snapshot', JSON.parse(JSON.stringify(MOCK.deviceSnapshot)));
-        pushEvt('gpu.list', JSON.parse(JSON.stringify(MOCK.gpuList)));
-        pushEvt('unlock.state', JSON.parse(JSON.stringify(MOCK.unlockState)));
-        pushEvt('spoof.models', JSON.parse(JSON.stringify(MOCK.spoofModels)));
-        pushEvt('spoof.state', JSON.parse(JSON.stringify(MOCK.spoofState)));
-        pushEvt('power.state', JSON.parse(JSON.stringify(MOCK.powerState)));
-        pushEvt('dlss.state', JSON.parse(JSON.stringify(MOCK.dlssState)));
-        pushEvt('dlss.preflight', JSON.parse(JSON.stringify(MOCK.dlssPreflight)));
-        pushEvt('overlay.state', JSON.parse(JSON.stringify(MOCK.overlayState)));
-        pushEvt('dual.state', JSON.parse(JSON.stringify(MOCK.dualState)));
-        pushEvt('maintenance.snapshots', JSON.parse(JSON.stringify(MOCK.maintenanceSnapshots)));
-        pushEvt('update.state', JSON.parse(JSON.stringify(MOCK.updateState)));
-        (MOCK.logsInitial || []).forEach(entry => pushEvt('logs.append', entry));
+      if (hasHost) {
+        sendCmd('app.init', {}).then(r => {
+          if (r.ok && state.deviceSnapshot) requestAnimationFrame(() => requestAnimationFrame(() =>
+            sendCmd('app.ready', { ms: Math.round(performance.now() - bootTimestamp) })));
+        });
       }
-
-      /* 演示模式里绝不能执行破坏性操作。
-         之前 mock 对 unlock.install / spoof.apply 之类照样回 ok，
-         用户会以为真的解锁了——这是所有「假成功」里最坏的一种。 */
-      const MOCK_BLOCKED_ACTIONS = [
-        'unlock.install', 'unlock.rollback', 'unlock.toolkit',
-        'spoof.apply', 'spoof.restore',
-        'dlss.deploy', 'dlss.remove',
-        'power.enable', 'power.disable',
-        'update.download', 'update.apply',
-        'factory.reset', 'snapshot.restore',
-        'dual.bind', 'dual.unbind',
-        // 这两个同样会产生「我改了硬件」的错觉（功耗墙/快照），一并拦
-        'power.setPreset', 'snapshot.create', 'snapshot.delete',
-        'settings.save', 'dlss.checkUpdate'
-      ];
-
-      /* 清掉 mock 灌进 state 的假数据。
-         漏掉任意一项，界面就会「一半真实一半演示」——比纯演示更难判断。 */
-      function resetMockState() {
-        try {
-          state.spoofModels = [];
-          state.selectedSpoofTarget = null;
-          state.dualState = null;
-          state.dlssState = null;
-          state.gpuList = [];
-          state.unlockState = null;
-          state.powerState = null;
-          state.overlayState = null;
-          state.updateState = null;
-          state.settingsState = null;
-        } catch (e) { }
-      }
-
-      function dispatchToMockHost(envelope) {
-        const { id, action, payload } = envelope;
-        // src:'mock' 是唯一的来源凭证：没有它，页面无法区分「真实宿主」与「演示数据」
-        const replyOk = (data) => setTimeout(() => {
-          handleIncomingEnvelope({ kind: 'res', id: id, action: action, src: 'mock',
-            payload: { ok: true, data: data || {}, error: null } });
-        }, 180);
-        const pushEvt = (act, pl) => handleIncomingEnvelope({ kind: 'evt', id: null, action: act, src: 'mock', payload: pl });
-
-        if (MOCK_BLOCKED_ACTIONS.indexOf(action) >= 0) {
-          // 明确失败，不假装成功
-          setTimeout(() => {
-            handleIncomingEnvelope({
-              kind: 'res', id: id, action: action,
-              payload: { ok: false, data: null, error: { code: 'MOCK_MODE', message: '演示模式不会执行系统改动，请用桌面程序运行' } }
-            });
-          }, 120);
-          return;
-        }
-
-        if (!window.MOCK && typeof MOCK === 'undefined') { replyOk({}); return; }
-        if (!MOCK) {
-          replyOk({});
-          return;
-        }
-
-        switch (action) {
-          case 'device.refresh':
-            pushEvt('sensors.tick', {
-              temp: 56 + Math.floor(Math.random() * 8),
-              powerDraw: +(135 + Math.random() * 25).toFixed(1),
-              utilPercent: Math.floor(Math.random() * 30)
-            });
-            replyOk({ message: '硬件与传感器数据已刷新' });
-            break;
-          case 'unlock.install':
-            MOCK.unlockState.mode = payload.channel === 'D' ? 'None' : (payload.channel === 'B' ? 'Mode2_UefiShell' : 'Mode1_DirectBoot');
-            MOCK.unlockState.modeLabel = '卡型 ' + payload.cardType + ' · 通道 ' + payload.channel + ' 已配置';
-            MOCK.unlockState.channels.forEach(c => { c.installed = (c.id === payload.channel); });
-            pushEvt('unlock.state', JSON.parse(JSON.stringify(MOCK.unlockState)));
-            pushEvt('logs.append', { at: '2026-10-20 17:38:00', level: 'audit', text: '执行 unlock.install: 卡型=' + payload.cardType + ', 通道=' + payload.channel });
-            replyOk({ message: '引导通道 [' + payload.channel + '] 操作已完成' });
-            break;
-          case 'unlock.rollback':
-            MOCK.unlockState.mode = 'None';
-            MOCK.unlockState.modeLabel = '官方默认引导 (未注入)';
-            MOCK.unlockState.channels.forEach(c => { c.installed = false; });
-            pushEvt('unlock.state', JSON.parse(JSON.stringify(MOCK.unlockState)));
-            replyOk({ message: '已恢复官方默认引导' });
-            break;
-          case 'unlock.scan':
-            pushEvt('unlock.state', JSON.parse(JSON.stringify(MOCK.unlockState)));
-            replyOk({ message: '引导状态检测完成' });
-            break;
-          case 'spoof.apply':
-            MOCK.spoofState.gpus[0].currentDesc = payload.targetName;
-            MOCK.spoofState.gpus[0].targetName = payload.targetName;
-            MOCK.spoofState.gpus[0].isSpoofed = true;
-            MOCK.deviceSnapshot.gpu.displayName = payload.targetName;
-            MOCK.deviceSnapshot.gpu.isSpoofed = true;
-            pushEvt('spoof.state', JSON.parse(JSON.stringify(MOCK.spoofState)));
-            pushEvt('device.snapshot', JSON.parse(JSON.stringify(MOCK.deviceSnapshot)));
-            pushEvt('logs.append', { at: '2026-10-20 17:38:15', level: 'audit', text: '显卡伪装已应用: Slot #' + payload.gpuSlot + ' -> ' + payload.targetName });
-            replyOk({ message: '已伪装为 ' + payload.targetName + ' 并完成驱动重载' });
-            break;
-          case 'spoof.restore':
-            MOCK.spoofState.gpus[0].currentDesc = MOCK.deviceSnapshot.gpu.name;
-            MOCK.spoofState.gpus[0].isSpoofed = false;
-            MOCK.deviceSnapshot.gpu.displayName = MOCK.deviceSnapshot.gpu.name;
-            MOCK.deviceSnapshot.gpu.isSpoofed = false;
-            pushEvt('spoof.state', JSON.parse(JSON.stringify(MOCK.spoofState)));
-            pushEvt('device.snapshot', JSON.parse(JSON.stringify(MOCK.deviceSnapshot)));
-            replyOk({ message: '已还原出厂显卡名称' });
-            break;
-          case 'power.enable':
-            MOCK.powerState.enabled = true;
-            MOCK.powerState.running = true;
-            MOCK.powerState.idleSeconds = payload.idleSeconds || 8;
-            pushEvt('power.state', JSON.parse(JSON.stringify(MOCK.powerState)));
-            replyOk({ message: '省电守护进程已启动 (空闲阈值 ' + MOCK.powerState.idleSeconds + 's)' });
-            break;
-          case 'power.disable':
-            MOCK.powerState.enabled = false;
-            MOCK.powerState.running = false;
-            pushEvt('power.state', JSON.parse(JSON.stringify(MOCK.powerState)));
-            replyOk({ message: '省电守护进程已停止' });
-            break;
-          case 'power.setPreset':
-            MOCK.powerState.preset = payload.preset;
-            MOCK.powerState.currentPstate = payload.preset === 'turbo' ? 'P0' : 'P8';
-            MOCK.powerState.powerRange.current = payload.preset === 'turbo' ? 320 : (payload.preset === 'sleep' ? 120 : 250);
-            pushEvt('power.state', JSON.parse(JSON.stringify(MOCK.powerState)));
-            replyOk({ message: '已切换功耗预设至 ' + payload.preset });
-            break;
-          case 'dlss.preflight': {
-            const hasDir = !!(payload.gameDir && payload.gameDir.trim());
-            MOCK.dlssPreflight = {
-              passed: hasDir,
-              blockingCount: hasDir ? 0 : 1,
-              items: [
-                { key: 'gameDir', label: '游戏目录是否存在', ok: hasDir, blocking: true, detail: hasDir ? ('已验证: ' + payload.gameDir) : '游戏目录为空或不存在' },
-                { key: 'runtime', label: 'DLSS 运行库是否就绪', ok: true, blocking: true, detail: 'v' + MOCK.dlssState.localVersion + ' 已就绪' },
-                { key: 'writeable', label: '目录写入权限检查', ok: hasDir, blocking: true, detail: hasDir ? '可写' : '目录无效' }
-              ]
-            };
-            pushEvt('dlss.preflight', JSON.parse(JSON.stringify(MOCK.dlssPreflight)));
-            replyOk({ message: hasDir ? '前置检查全部通过' : '前置检查发现阻塞项' });
-            break;
-          }
-          case 'dlss.deploy':
-          case 'dlss.checkUpdate': {
-            let pct = 0;
-            const timer = setInterval(() => {
-              pct += 50;
-              handleIncomingEnvelope({
-                kind: 'prg',
-                id: id,
-                action: action,
-                payload: { percent: Math.min(100, pct), stage: action === 'dlss.deploy' ? '正在写入 DLL 与配置' : '正在同步运行库镜像', detail: pct + '%' }
-              });
-              if (pct >= 100) {
-                clearInterval(timer);
-                if (action === 'dlss.checkUpdate') {
-                  MOCK.dlssState.localVersion = MOCK.dlssState.latestVersion;
-                  MOCK.dlssState.hasUpdate = false;
-                  pushEvt('dlss.state', JSON.parse(JSON.stringify(MOCK.dlssState)));
-                }
-                replyOk({ message: action === 'dlss.deploy' ? 'DLSS 补丁已成功部署到游戏目录' : 'DLSS 运行库已更新至最新版' });
-              }
-            }, 140);
-            break;
-          }
-          case 'dlss.remove':
-            replyOk({ message: '已移除目标游戏目录中的 DLSS 补丁' });
-            break;
-          case 'overlay.unlock':
-            MOCK.overlayState.patched = true;
-            MOCK.overlayState.altRReady = true;
-            MOCK.overlayState.altZReady = true;
-            pushEvt('overlay.state', JSON.parse(JSON.stringify(MOCK.overlayState)));
-            replyOk({ message: '已解除 NVIDIA App 游戏覆盖白名单限制' });
-            break;
-          case 'overlay.restore':
-            MOCK.overlayState.patched = false;
-            MOCK.overlayState.altRReady = false;
-            MOCK.overlayState.altZReady = false;
-            pushEvt('overlay.state', JSON.parse(JSON.stringify(MOCK.overlayState)));
-            replyOk({ message: '已还原 NVIDIA App 原始文件' });
-            break;
-          case 'overlay.cleanCache':
-            MOCK.overlayState.cefCacheSize = '0 MB (已清理)';
-            pushEvt('overlay.state', JSON.parse(JSON.stringify(MOCK.overlayState)));
-            replyOk({ message: 'CEF 缓存清理完成' });
-            break;
-          case 'dual.bind': {
-            const parts = String(payload.exePath).split(/[/\\]/);
-            const name = parts[parts.length - 1] || 'game.exe';
-            MOCK.dualState.boundApps.unshift({ exePath: payload.exePath, name: name, addedAt: '2026-10-20' });
-            MOCK.dualState.boundGamesCount = MOCK.dualState.boundApps.length;
-            pushEvt('dual.state', JSON.parse(JSON.stringify(MOCK.dualState)));
-            replyOk({ message: '已绑定 ' + name + ' 到高性能渲染卡' });
-            break;
-          }
-          case 'dual.unbind':
-            MOCK.dualState.boundApps = MOCK.dualState.boundApps.filter(a => a.exePath !== payload.exePath);
-            MOCK.dualState.boundGamesCount = MOCK.dualState.boundApps.length;
-            pushEvt('dual.state', JSON.parse(JSON.stringify(MOCK.dualState)));
-            replyOk({ message: '已解除程序绑定' });
-            break;
-          case 'dual.scanGames':
-            replyOk({ message: '已完成常见游戏目录扫描' });
-            break;
-          case 'snapshot.create': {
-            const newId = 'snap-20261020-' + Math.floor(100000 + Math.random() * 899999);
-            MOCK.maintenanceSnapshots.items.unshift({
-              id: newId,
-              label: payload.label || '手动创建快照',
-              createdAt: '2026-10-20 17:39:00',
-              sizeBytes: 262144,
-              kind: 'manual',
-              restorable: true
-            });
-            pushEvt('maintenance.snapshots', JSON.parse(JSON.stringify(MOCK.maintenanceSnapshots)));
-            replyOk({ message: '已创建还原点 ' + newId });
-            break;
-          }
-          case 'snapshot.restore':
-            replyOk({ message: '已无损回滚至快照 ' + payload.snapshotId });
-            break;
-          case 'snapshot.delete':
-            MOCK.maintenanceSnapshots.items = MOCK.maintenanceSnapshots.items.filter(i => i.id !== payload.snapshotId);
-            pushEvt('maintenance.snapshots', JSON.parse(JSON.stringify(MOCK.maintenanceSnapshots)));
-            replyOk({ message: '快照已删除' });
-            break;
-          case 'factory.reset':
-            MOCK.spoofState.gpus[0].isSpoofed = false;
-            MOCK.spoofState.gpus[0].currentDesc = MOCK.deviceSnapshot.gpu.name;
-            MOCK.unlockState.mode = 'None';
-            MOCK.unlockState.modeLabel = '未注入 (已恢复出厂)';
-            MOCK.unlockState.channels.forEach(c => { c.installed = false; });
-            pushEvt('spoof.state', JSON.parse(JSON.stringify(MOCK.spoofState)));
-            pushEvt('unlock.state', JSON.parse(JSON.stringify(MOCK.unlockState)));
-            replyOk({ message: '紧急出厂重置已完成，所有设置已恢复初始状态' });
-            break;
-          case 'logs.query':
-            replyOk({
-              items: [
-                { at: '2026-10-20 17:15:00', level: 'info', text: '历史分页日志记录 #1 (offset=' + payload.offset + ')' },
-                { at: '2026-10-20 17:16:12', level: 'audit', text: '历史分页日志记录 #2: CfgMgr32 设备树枚举通过' }
-              ]
-            });
-            break;
-          case 'update.check':
-            pushEvt('update.state', JSON.parse(JSON.stringify(MOCK.updateState)));
-            replyOk({ message: '检查更新完成：最新版本 ' + MOCK.updateState.latestVersion });
-            break;
-          case 'update.download': {
-            let upPct = 0;
-            const uTimer = setInterval(() => {
-              upPct += 50;
-              handleIncomingEnvelope({
-                kind: 'prg',
-                id: id,
-                action: action,
-                payload: { percent: Math.min(100, upPct), stage: '正在下载更新包并计算 SHA-256', detail: upPct + '%' }
-              });
-              if (upPct >= 100) {
-                clearInterval(uTimer);
-                MOCK.updateState.verified = true;
-                pushEvt('update.state', JSON.parse(JSON.stringify(MOCK.updateState)));
-                replyOk({ message: '更新包下载完成且 SHA-256 校验通过，现可应用更新' });
-              }
-            }, 150);
-            break;
-          }
-          case 'update.apply':
-            replyOk({ message: '正在启动更新替换脚本并重启程序...' });
-            break;
-          case 'dialog.browse':
-            replyOk({
-              path: payload.kind === 'file'
-                ? 'D:\\SteamLibrary\\steamapps\\common\\ForzaHorizon5\\ForzaHorizon5.exe'
-                : 'D:\\SteamLibrary\\steamapps\\common\\BlackMythWukong\\b1\\Binaries\\Win64'
-            });
-            break;
-          default:
-            replyOk({});
-            break;
-        }
-      }
+      setTimeout(() => { if (!receivedAnyEvt) document.getElementById('hostNotice').hidden = false; }, hasHost ? 5000 : 0);
 
       /* =======================================================================
          自绘提示框
@@ -3936,39 +3117,5 @@
         document.addEventListener('click', hideTip);
       })();
 
-      /* 型号清单是静态能力表（6 大架构 76 款），不属于运行时数据。
-         必须放在 MOCK 定义之后执行——首次渲染发生在 MOCK 赋值之前，
-         那时引用它还是 undefined，下拉框就会一直停在「等待宿主注入」。 */
-      /* 型号目录由宿主通过 spoof.models 事件下发，前端只负责渲染。
-         这里的 MOCK 兜底**仅用于浏览器直接打开预览**（无宿主时），
-         程序内不会再走这条路，避免出现「前端一份、后端一份」的双份维护。 */
-      try {
-        if (!hasHost && !state.spoofModels && typeof MOCK !== 'undefined' && MOCK && MOCK.spoofModels) {
-          state.spoofModels = MOCK.spoofModels;
-          if (!state.selectedSpoofTarget && state.spoofModels.recommended) {
-            state.selectedSpoofTarget = state.spoofModels.recommended;
-          }
-          renderSpoofModelsDropdown();
-          renderSpoofPage();
-        }
-        // DLSS 下载源下拉：开机先填，宿主 settings.state 到达后再校正
-
-        // 诊断：把页面侧看到的真实情况回传宿主，写进日志
-        var diagSel = document.getElementById('spoofModelSelect');
-        sendCmd('app.diag', {
-          tag: 'spoofModels',
-          groups: state.spoofModels && state.spoofModels.groups ? state.spoofModels.groups.length : -1,
-          firstGroupModels: (state.spoofModels && state.spoofModels.groups && state.spoofModels.groups[0] && state.spoofModels.groups[0].models)
-            ? state.spoofModels.groups[0].models.length : -1,
-          optgroups: diagSel ? diagSel.querySelectorAll('optgroup').length : -1,
-          options: diagSel && diagSel.options ? diagSel.options.length : -1,
-          htmlLen: diagSel ? diagSel.innerHTML.length : -1,
-          htmlHead: diagSel ? diagSel.innerHTML.slice(0, 60) : '',
-          selectTag: diagSel ? diagSel.tagName : 'none',
-          hasWait: diagSel ? diagSel.innerHTML.indexOf('等待宿主') >= 0 : null,
-          host: hasHost,
-          mockDataMode: usingMock   // 仅诊断用；真实判定看事件上的 src 标记
-        });
-      } catch (e) { }
     })();
   

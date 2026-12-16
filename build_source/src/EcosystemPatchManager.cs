@@ -39,16 +39,6 @@ namespace CMP90HXToolbox
             return NativeCore.DeployDlssUnlockedToGame(gameDir, log);
         }
 
-        public static bool LaunchToolkitApp(string toolkitKey, string exeName, Action<string, bool> log)
-        {
-            return NativeCore.LaunchToolkitApp(toolkitKey, exeName, log);
-        }
-
-        public static bool OpenToolkitFolder(string toolkitKey, Action<string, bool> log)
-        {
-            return NativeCore.OpenToolkitFolder(toolkitKey, log);
-        }
-
         public static Task<bool> UnlockNvAppOverlayAsync(Action<string, bool> log)
         {
             return NativeCore.UnlockNvAppOverlayAsync(log);

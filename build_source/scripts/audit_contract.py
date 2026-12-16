@@ -16,7 +16,7 @@ import io
 import os
 import re
 
-BASE = r'D:\app\build_source'
+BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(BASE, 'web')
 SRC = os.path.join(BASE, 'src')
 
@@ -33,6 +33,9 @@ for f in os.listdir(SRC):
     if f.endswith('.cs'):
         cs_files.append(os.path.join(SRC, f))
 cs = '\n'.join(read(f) for f in cs_files)
+
+# 识别结构化事件，不仅匹配旧版手写 JSON。
+typed_events = set(re.findall(r'\bEvent\("([a-zA-Z0-9.]+)"', cs))
 
 # ---------- A. 前端会发的命令 ----------
 sent = set(re.findall(r"sendCmd\(\s*'([a-zA-Z][a-zA-Z0-9.]*)'", js))
@@ -51,34 +54,30 @@ for a in re.findall(r"confirmType === '([a-zA-Z][a-zA-Z0-9.]*)'", js):
     sent.add(a)
 
 # ---------- B. 前端会处理的事件 ----------
-# 只认「把 payload 直接塞进 state 的」那些 case，即真正的 evt 处理器；
-# 命令应答分支里虽然也叫 case，但走的是 handleCommandResponse，不能混算。
-evt_handled = set()
-for m in re.finditer(r"case\s+'([a-zA-Z][a-zA-Z0-9.]*)':\s*\n\s*state\.[A-Za-z0-9]+\s*=\s*payload", js):
-    evt_handled.add(m.group(1))
-for m in re.finditer(r"case\s+'([a-zA-Z][a-zA-Z0-9.]*)':\s*\n\s*state\.status\s*=\s*'ready'", js):
-    evt_handled.add(m.group(1))
-# 裸事件（无 state，只 render）
-for m in re.finditer(r"case\s+'([a-zA-Z][a-zA-Z0-9.]*)':\s*\n\s*(?:pushEvt|render)[A-Za-z]*", js):
-    pass
+handler=js.split('function handleEvent(action, payload) {',1)[1].split('\n      }',1)[0]
+evt_handled=set(re.findall(r"case\s+'([a-zA-Z][a-zA-Z0-9.]*)':",handler))
+if not evt_handled:
+    raise RuntimeError("无法定位事件处理器")
 
 # ---------- C. 后端实现了的命令 ----------
 implemented = set(re.findall(r'action\s*==\s*"([a-zA-Z][a-zA-Z0-9.]*)"', cs))
 implemented |= set(re.findall(r'action\s*==\s*string\.Equals\([^,]*,\s*"([a-zA-Z][a-zA-Z0-9.]*)"', cs))
 
 # ---------- D. 后端发出的事件 ----------
-emitted = set(re.findall(r'\\"action\\":\s*\\"([a-zA-Z][a-zA-Z0-9.]*)\\"', cs))
+emitted = typed_events | set(re.findall(r'\\"action\\":\s*\\"([a-zA-Z][a-zA-Z0-9.]*)\\"', cs))
 emitted |= set(re.findall(r'"action":"([a-zA-Z][a-zA-Z0-9.]*)"', cs))
 # 用常量拼接的（如 ThemeEvt/VersionEvt 传入 action 名）
 emitted |= set(re.findall(r'Evt\("([a-zA-Z][a-zA-Z0-9.]*)"', cs))
 
+# 进度消息走 handleProgress，不进入事件分发。
+emitted -= set(re.findall(r'\\"kind\\":\\"prg\\".{0,160}?\\"action\\":\\"([A-Za-z0-9.]+)\\"',cs,re.S))
 # 前端只在前端内部消化的动作（不发给宿主）
 local_only = {
     'nav.switch', 'modal.confirm', 'modal.close', 'modal.execute', 'ui.toggleTheme',
     'ui.togglePerfLow', 'ui.toggleSafetyCover', 'unlock.selectCard', 'unlock.selectChannel',
     'snapshot.filterKind', 'logs.filterLevel', 'logs.loadMore', 'logs.scrollToBottom',
     'power.setPreset', 'dlss.preflight',
-    'banner.dismiss',   # 纯前端：关错误横幅，不发给宿主
+    'about.copy', 'banner.dismiss',   # 纯前端：关错误横幅，不发给宿主
 }
 
 
@@ -99,8 +98,6 @@ print('\n[2] 前端在等、后端从不发（页面停在等待态）: %d' % le
 for a in missing_evt:
     print('    -', a)
 
-# 注意：[3] 目前是文本匹配的假阳性重灾区（只认 case 下一行直接赋值），
-# 不要用它做构建门禁，仅作参考；要修先修识别器再纳入。
 print('\n[3] 后端会发、前端不处理（白推）: %d' % len(dead_evt))
 for a in dead_evt:
     print('    -', a)

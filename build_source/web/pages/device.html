@@ -9,6 +9,7 @@
                 <div class="page-desc">显卡实时状态与系统环境</div>
               </div>
               <div class="header-actions">
+                <select id="deviceSelector" class="select-input" aria-label="监控显卡" data-action-change="device.select"><option value="">读取设备中…</option></select>
                 <button class="btn btn-secondary" data-action="device.refresh" id="btnDeviceRefresh" title="刷新硬件与传感器数据">
                   <svg class="svg-icon" viewBox="0 0 24 24"><circle class="svg-tone" cx="12" cy="12" r="8.5"/><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M20.5 3.5v5h-5"/></svg>
                   <span>刷新状态</span>
@@ -160,7 +161,7 @@
 
                     <!-- Bottom Center Nameplate Pill -->
                     <div class="gpu3-bottom-plate">
-                      <span id="gpu3dPlateText">GEFORCE RTX · TRIPLE FAN OC</span>
+                      <span id="gpu3dPlateText">90HX STUDIO · GPU</span>
                     </div>
                   </div>
                 </div>
@@ -248,6 +249,12 @@
               <div class="card-title">
                 <span title="System & Flags">系统与硬件详情</span>
                 <span class="tag" id="deviceFlagsSummary">同步中...</span>
+              </div>
+              <div class="thermals" aria-label="硬件温度">
+                <span>显存 <strong id="memoryTemp">未提供</strong></span>
+                <span>CPU 封装 <strong id="cpuTemp">未提供</strong></span>
+                <span>主板 <strong id="boardTemp">未提供</strong></span>
+                <span>硬盘最高 <strong id="diskTemp">未提供</strong></span>
               </div>
               <div class="matrix-grid" id="deviceSystemMatrix">
                 <div class="skeleton-line"></div>

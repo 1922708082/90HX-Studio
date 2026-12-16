@@ -28,11 +28,7 @@ namespace CMP90HXToolbox
             {
                 try
                 {
-                    string d = Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                        "CMP90HX_Toolbox", "backup");
-                    if (!Directory.Exists(d)) Directory.CreateDirectory(d);
-                    return d;
+                    return NativeCore.GetBackupDirectory();
                 }
                 catch { return null; }
             }
@@ -336,7 +332,7 @@ namespace CMP90HXToolbox
                 string dir = BackupDir;
                 if (string.IsNullOrEmpty(dir)) return null;
 
-                string ts = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+                string ts = DateTime.Now.ToString("yyyyMMdd_HHmmssfff")+"_"+Guid.NewGuid().ToString("N").Substring(0,6);
                 string safe = SanitizeFileName(string.IsNullOrEmpty(label) ? "手动快照" : label);
                 if (safe.Length > 24) safe = safe.Substring(0, 24);
                 string id = "snap_" + ts + "_" + safe + ".txt";
@@ -344,9 +340,9 @@ namespace CMP90HXToolbox
 
                 StringBuilder sb = new StringBuilder();
                 sb.AppendLine("# HX Studio 系统快照");
-                sb.AppendLine("# schema   : 2");
+                sb.AppendLine("# schema   : 3");
                 sb.AppendLine("# id       : " + id);
-                sb.AppendLine("# label    : " + label);
+                sb.AppendLine("# label    : " + safe);
                 sb.AppendLine("# created  : " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
                 sb.AppendLine("# 说明     : 记录显卡驱动类注册表键值与当前身份；[ROLLBACK] 段可用 snapshot.restore 写回");
                 sb.AppendLine();
@@ -381,8 +377,11 @@ namespace CMP90HXToolbox
                     {
                         if (root != null)
                         {
-                            foreach (string sub in root.GetSubKeyNames())
+                            foreach (Device d in Devices.Scan())
                             {
+                                if (!d.Supported) continue;
+                                string sub=d.Subkey;
+                                human.AppendLine("# device "+sub+" "+d.Key);
                                 if (sub.Length != 4) continue;
                                 using (Microsoft.Win32.RegistryKey sk = root.OpenSubKey(sub, false))
                                 {
@@ -520,8 +519,13 @@ namespace CMP90HXToolbox
                 if (!File.Exists(full)) return false;
 
                 bool hasSection;
-                List<string[]> entries = ParseRollbackEntries(File.ReadAllLines(full, Encoding.UTF8), out hasSection);
-                return hasSection && entries.Count > 0;
+                string[] lines=File.ReadAllLines(full,Encoding.UTF8);
+                var entries=ParseRollbackEntries(lines,out hasSection);
+                if(!hasSection || entries.Count==0) return false;
+                foreach(var item in entries)
+                    if(!Array.Exists(Devices.All,d=>d.Supported && d.Subkey==item[0] &&
+                        Array.IndexOf(lines,"# device "+item[0]+" "+d.Key)>=0)) return false;
+                return true;
             }
             catch { return false; }
         }
@@ -598,6 +602,16 @@ namespace CMP90HXToolbox
                 r.Code = "VALIDATION_FAILED";
                 r.Message = "该快照没有记录可回滚的注册表键值（创建时可能未检测到显卡），请重新创建快照";
                 return r;
+            }
+
+            var live=Devices.Scan();
+            foreach(var item in entries) {
+                var device=Array.Find(live,d=>d.Supported && d.Subkey==item[0]);
+                if(device==null || Array.IndexOf(lines,"# device "+item[0]+" "+device.Key)<0) {
+                    r.Code="VALIDATION_FAILED";
+                    r.Message="设备身份或驱动已变化，或快照缺少设备标识。未进行写入，请创建新快照。";
+                    return r;
+                }
             }
 
             List<string> done = new List<string>();

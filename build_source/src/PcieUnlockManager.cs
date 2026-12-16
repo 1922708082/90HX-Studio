@@ -109,16 +109,6 @@ namespace CMP90HXToolbox
             return NativeCore.ApplySingleGpuGraphicsUnlockAsync(gpu, log, overrideTargetName);
         }
 
-        public static bool DeployNative40hxUnlock(Action<string, bool> log)
-        {
-            return NativeCore.DeployNative40hxUnlock(log);
-        }
-
-        public static bool DeployNative30hxUnlock(Action<string, bool> log)
-        {
-            return NativeCore.DeployNative30hxUnlock(log);
-        }
-
         public static Task<bool> ApplyHybridMultiGpuUnlockAsync(List<NativeCore.InstalledMiningGpu> gpus, bool unlockGraphics, bool unlockCompute, Action<string, bool> log)
         {
             return NativeCore.ApplyHybridMultiGpuUnlockAsync(gpus, unlockGraphics, unlockCompute, log);

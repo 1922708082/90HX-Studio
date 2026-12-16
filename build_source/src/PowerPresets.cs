@@ -169,19 +169,18 @@ namespace CMP90HXToolbox
             }
         }
 
-        /// <summary>彻底解除所有限制。</summary>
+        /// <summary>仅退出本软件的旧守护并删除其计划任务。不对任何显卡写入时钟或功耗预设。</summary>
         public static void StopAll(Action<string, bool> log)
         {
             StopWatchdog();
-            // 关闭守护 = 完全不管了，后台任务也没必要留着
+            if(NativeCore.IsPowerSaverRunning()) {
+                using(var signal=System.Threading.EventWaitHandle.OpenExisting(@"Global\CMP90HX_PowerSaver_ExitEvent"))
+                    signal.Set();
+                for(int i=0;i<20 && NativeCore.IsPowerSaverRunning();i++) System.Threading.Thread.Sleep(100);
+                if(NativeCore.IsPowerSaverRunning()) throw new InvalidOperationException("旧守护尚未退出，请重启系统后再试。");
+            }
             RemoveBackgroundTask(log);
-            TryPstate(0, log);
-            UnlockClocks(log);
-            Smi("-rmc", log, "恢复显存调度");
-            Smi("-lmc " + FullMemClock + "," + FullMemClock, log, "显存恢复 " + FullMemClock + "MHz");
-            // 关闭守护必须恢复出厂功耗墙。原来这里误用了 TryRelaxPowerLimit（12W），
-            // 结果「关闭守护」= 把功耗墙压到 12W，频率自然被锁在 210MHz。
-            TryRestoreDefaultPowerLimit(log);
+            if(NativeCore.IsPowerSaverTaskInstalled()) throw new InvalidOperationException("旧计划任务仍存在。");
             lock (_gate)
             {
                 _current = "none";
@@ -189,7 +188,7 @@ namespace CMP90HXToolbox
                 _lastSwitch = DateTime.Now.ToString("HH:mm:ss");
             }
             AppSettings.SetPreset("none", _idleSeconds);
-            if (log != null) log("已关闭省电守护，频率与功耗恢复驱动默认", false);
+            if (log != null) log("已关闭省电守护。若旧版限频仍在生效，请重启系统", false);
         }
 
         /// <summary>

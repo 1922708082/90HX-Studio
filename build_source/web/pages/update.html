@@ -13,7 +13,7 @@
                   <svg class="svg-icon" viewBox="0 0 24 24"><circle class="svg-tone" cx="12" cy="12" r="8.5"/><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M20.5 3.5v5h-5"/></svg>
                   <span>检查更新</span>
                 </button>
-                <button class="btn btn-secondary" data-action="update.download" id="btnUpdateDownload">
+                <button class="btn btn-secondary" data-action="update.download" id="btnUpdateDownload" disabled>
                   <svg class="svg-icon" viewBox="0 0 24 24"><rect class="svg-tone" x="4" y="14" width="16" height="6" rx="2"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M8 10l4 4 4-4M12 14V4"/></svg>
                   <span>下载更新</span>
                 </button>
@@ -26,27 +26,21 @@
 
             <div id="updateStateBanner"></div>
 
-            <!-- 全局下载源：没代理时换镜像前缀，DLSS 与更新共用 -->
-            <div class="card" style="margin-bottom:14px;">
-              <div class="card-title" style="margin-bottom:10px;">下载源设置</div>
-              <div class="form-row" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-                <label style="font-size:12.5px;color:var(--text-sub);width:96px;">加速前缀</label>
-                <select class="select-input" id="cfgDownloadProxy" style="flex:1;min-width:220px;"></select>
-                <button class="btn btn-secondary" data-action="settings.save" id="btnSaveDownloadCfg">
-                  <svg class="svg-icon" viewBox="0 0 24 24"><rect class="svg-tone" x="5" y="4" width="14" height="16" rx="2"/><path d="M8 4v5h8V4M8 15h8"/></svg>
-                  <span>保存</span>
-                </button>
+            <div class="card" style="margin-bottom:14px">
+              <div class="form-row" style="display:flex;align-items:center;gap:12px">
+                <label for="cfgUpdateSource" class="card-title" style="margin:0">下载平台</label>
+                <select id="cfgUpdateSource" class="select-input" style="flex:1">
+                  <option value="auto">自动 · GitHub 优先</option>
+                  <option value="github">GitHub</option>
+                  <option value="gitee">Gitee</option>
+                  <option value="gitcode">GitCode</option>
+                </select>
+                <button class="btn btn-secondary" data-action="settings.save">保存</button>
+                <button class="btn btn-secondary" data-action="update.cancel" id="cancelDownload" hidden>取消下载</button>
               </div>
-              <div class="form-row" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px;">
-                <label style="font-size:12.5px;color:var(--text-sub);width:96px;">清单地址</label>
-                <input type="text" class="text-input" id="cfgUpdateManifestUrl" style="flex:1;min-width:260px;"
-                       placeholder="留空则使用官方仓库 1922708082/90HX-Studio；也可填其它 GitHub 仓库或 version.json 地址">
-              </div>
-              <div class="page-desc" style="margin-top:6px;">直接读 GitHub Release 的 tag 与附件，不需要自己搭 JSON；留空即用官方仓库。也兼容旧的 version.json 清单（含 version / url / sha256）。加速前缀只影响下载与接口访问。</div>
-              <div class="page-desc" style="margin-top:8px;">留空时自动依次尝试内置加速源（ghproxy.net / ghfast.top / gh-proxy.com / gitmirror），最后直连；填了则优先用你的。每次尝试都会写进日志。</div>
+              <p class="page-desc" style="margin-top:10px">自动模式依次尝试 GitHub、Gitee、GitCode。手动选择仅从指定平台下载。仅安装签名及 SHA-256 校验通过的新版本。</p>
+              <p class="page-desc" id="feedInfo"></p>
             </div>
-
-
             <div class="card">
               <div class="card-title">
                 <span>校验流程</span>
@@ -54,11 +48,11 @@
               </div>
               <div class="boot-chain-stage">
                 <div class="chain-node">
-                  <div class="node-icon active">
+                  <div class="node-icon" id="manifestIcon">
                     <svg class="svg-icon" viewBox="0 0 24 24"><circle class="svg-tone" cx="12" cy="12" r="8.5"/><path d="M5.5 12.5l4.5 4.5L19 7.5"/></svg>
                   </div>
-                  <div class="node-title">证书校验</div>
-                  <div class="node-status">安全连接</div>
+                  <div class="node-title">清单签名</div>
+                  <div class="node-status" id="manifestStatus">尚未检查</div>
                 </div>
 
                 <div class="chain-link-arrow active"></div>

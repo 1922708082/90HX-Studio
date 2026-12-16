@@ -4,8 +4,8 @@
 $ErrorActionPreference = 'Stop'
 $root = Join-Path (Split-Path -Parent $PSScriptRoot) 'web'
 
-$cssOrder   = @('01-base.css', '02-layout.css', '03-components.css', '04-pages.css', '05-overrides.css')
-$pageOrder  = @('device', 'unlock', 'spoof', 'power', 'dlss', 'overlay', 'dualgpu', 'maintenance', 'logs', 'update')
+$cssOrder   = @('01-base.css', '02-layout.css', '03-components.css', '04-pages.css', '05-overrides.css', '06-studio.css')
+$pageOrder  = @('device', 'unlock', 'spoof', 'power', 'dlss', 'overlay', 'dualgpu', 'maintenance', 'logs', 'update', 'about')
 
 $tpl = Get-Content (Join-Path $root 'index.template.html') -Raw -Encoding UTF8
 

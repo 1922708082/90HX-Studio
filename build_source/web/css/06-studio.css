@@ -1,0 +1,51 @@
+/* 移动和缩放窗口时保留当前帧，停止额外合成。 */
+body.window-moving *, body.window-moving *::before, body.window-moving *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}
+body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter: none !important; }
+[hidden] { display:none !important }
+#hostNotice { position:fixed; top:52px; left:50%; transform:translateX(-50%); z-index:1000; padding:8px 16px; border-radius:10px; color:var(--text-main); background:var(--card-bg); border:var(--card-border); font-size:12px; pointer-events:none }
+#view-about .card { margin-bottom:14px }
+#view-about p, .about-foot { color:var(--text-sub); font-size:12.5px; line-height:1.65; margin:6px 0 15px }
+#view-about .about-hero { padding:26px 32px; position:relative; overflow:hidden; background:linear-gradient(110deg,var(--card-bg) 27%,color-mix(in srgb,var(--accent) 13%,var(--card-bg))) }
+.about-hero > svg { position:absolute; width:32%; height:100%; right:4%; top:0; color:var(--accent); opacity:.7 }
+.about-caption { font-size:12px; letter-spacing:2px; color:var(--accent); font-weight:700 }
+.about-hero h1 { margin:5px 0; font-weight:800; color:var(--text-main); font-size:30px; letter-spacing:-1px }
+.about-hero h1 span { vertical-align:middle; letter-spacing:0 }
+.about-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px }
+.about-profile { display:flex; align-items:center; gap:14px; margin-top:15px; font-size:15px; color:var(--text-main) }
+#view-about .about-profile p { margin:3px 0 0 }
+.about-avatar { position:relative; display:grid; place-items:center; border-radius:50%; width:54px; height:54px; background:color-mix(in srgb,var(--accent) 11%,transparent); color:var(--accent); font-weight:800; flex-shrink:0 }
+.about-avatar img { position:absolute; width:100%;height:100%;border-radius:inherit }
+.about-avatar .svg-icon { width:26px;height:26px }
+.about-repo { display:grid; grid-template-columns:116px 1fr auto; align-items:center; gap:14px; padding:12px 0; border-top:1px solid var(--border-soft); font-size:13px; color:var(--text-main) }
+.about-repo span { font-size:12.5px; color:var(--text-sub); user-select:text; overflow-wrap:anywhere }
+.about-foot { text-align:center }
+#unlockToolRow { gap:12px; align-items:center; justify-content:space-between; margin-top:18px; padding-top:14px; border-top:1px solid var(--border-soft); font-size:13px; color:var(--text-sub) }
+#unlockToolRow div { display:flex;gap:8px }
+#unlockChannelsGrid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+#view-unlock .latch-trigger-btn:disabled { opacity:.48; cursor:not-allowed }
+#view-device .header-actions { align-items:center;flex-wrap:nowrap;min-width:0 }
+#view-device .header-actions .hx-select { width:clamp(215px,26vw,300px) }
+#view-device .header-actions button { flex-shrink:0 }
+#view-device .hx-select-value { text-overflow:ellipsis;overflow:hidden;white-space:nowrap }
+#view-update .form-row .hx-select { min-width:140px; width:auto }
+#deviceSelector { max-width:300px }
+@media (max-height:740px) { .sidebar .nav-item { padding-block:7px; min-height:33px } .sidebar .nav-list { gap:3px } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important }
+}
+.about-grid { grid-template-columns: .84fr 1.16fr }
+.group-entry { display:grid;grid-template-columns:42px 1fr auto;gap:12px;align-items:center;padding:10px 0;font-size:13px;color:var(--text-main) }
+.group-entry + .group-entry { border-top:1px solid var(--border-soft) }
+.group-entry .about-avatar { width:42px;height:42px }
+.group-entry strong { overflow-wrap:anywhere }
+.about-links .card-title { display:flex;align-items:center;justify-content:space-between }
+.group-id { display:block; margin-top:4px; font-weight:400; font-size:12px; color:var(--text-sub);user-select:text }
+
+#view-about .about-profile { margin-bottom:24px }
+.thermals { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0 0 14px;gap:10px;color:var(--text-sub);font-size:12px }
+.thermals span { display:flex;align-items:center;justify-content:space-between;gap:4px;border:1px solid var(--border-soft);padding:12px;border-radius:11px }
+.thermals strong { color:var(--text-main);font-variant-numeric:tabular-nums }
+@media(max-width:920px){.thermals {grid-template-columns:1fr 1fr}}

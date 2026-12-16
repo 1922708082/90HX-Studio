@@ -61,6 +61,7 @@ namespace CMP90HXToolbox
         public NativeCore.PcieUnlockMode PcieMode { get; set; }
         public string PcieModeDesc { get; set; }
         public bool IsUefi { get; set; }
+        public bool FirmwareKnown, SecureBootKnown;
         public bool SecureBootEnabled { get; set; }
         public string DriverVersion { get; set; }
         public bool IsHagsEnabled { get; set; }
@@ -96,9 +97,9 @@ namespace CMP90HXToolbox
         {
             var status = new SystemStatus
             {
-                GpuDesc = "未检测到 90HX 显卡",
+                GpuDesc = "",
                 GpuId = "未知",
-                ClassSubKey = "0001",
+                ClassSubKey = "",
                 IsSpoofedTo3080 = false,
                 NvAppInstalled = false,
                 NvAppPath = "",
@@ -106,7 +107,7 @@ namespace CMP90HXToolbox
                 OverlayBakExists = false,
                 PcieMode = NativeCore.PcieUnlockMode.None,
                 PcieModeDesc = "检测中...",
-                IsUefi = true,
+                IsUefi = false,
                 SecureBootEnabled = false,
                 DriverVersion = "未知",
                 IsHagsEnabled = false,
@@ -114,6 +115,9 @@ namespace CMP90HXToolbox
                 Hardware = new MachineHardwareProfile()
             };
 
+            uint firmware;
+            status.FirmwareKnown=GetFirmwareType(out firmware) && (firmware==1 || firmware==2);
+            status.IsUefi=firmware==2;
             DetectGpu(status);
             DetectOverlay(status);
             DetectPcie(status);
@@ -250,12 +254,12 @@ namespace CMP90HXToolbox
 
             try
             {
-                TimeSpan span = TimeSpan.FromMilliseconds(Environment.TickCount);
+                TimeSpan span = TimeSpan.FromMilliseconds(GetTickCount64());
                 hw.Uptime = string.Format("{0}天{1}小时{2}分钟{3}秒", span.Days, span.Hours, span.Minutes, span.Seconds);
             }
             catch
             {
-                hw.Uptime = "0天2小时15分钟";
+                hw.Uptime = "未知";
             }
 
             try
@@ -287,7 +291,7 @@ namespace CMP90HXToolbox
                         string mfg = Convert.ToString(k.GetValue("BaseBoardManufacturer") ?? "");
                         string prod = Convert.ToString(k.GetValue("BaseBoardProduct") ?? "");
                         hw.MotherboardModel = (mfg + " " + prod).Trim();
-                        if (string.IsNullOrEmpty(hw.MotherboardModel)) hw.MotherboardModel = "标准 UEFI 主板";
+                        if (string.IsNullOrEmpty(hw.MotherboardModel)) hw.MotherboardModel = "未知";
 
                         string bVer = Convert.ToString(k.GetValue("BIOSVersion") ?? "");
                         string bDate = Convert.ToString(k.GetValue("BIOSReleaseDate") ?? "");
@@ -298,7 +302,7 @@ namespace CMP90HXToolbox
             catch
             {
                 hw.MotherboardModel = "标准主板";
-                hw.BiosVersion = "UEFI 固件";
+                hw.BiosVersion = "未知";
             }
 
             try
@@ -311,12 +315,12 @@ namespace CMP90HXToolbox
                 }
                 else
                 {
-                    hw.TotalMemory = "16.0 GB";
+                    hw.TotalMemory = "未知";
                 }
             }
             catch
             {
-                hw.TotalMemory = "16.0 GB";
+                hw.TotalMemory = "未知";
             }
 
             try
@@ -357,116 +361,26 @@ namespace CMP90HXToolbox
             hw.HagsStatus = status.IsHagsEnabled ? "已开启 (推荐)" : "已关闭";
 
             hw.GpuList.Clear();
-            try
-            {
-                const string classRoot = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
-                using (var key = Registry.LocalMachine.OpenSubKey(classRoot))
-                {
-                    if (key != null)
-                    {
-                        foreach (var sub in key.GetSubKeyNames())
-                        {
-                            if (sub.Length != 4) continue;
-                            using (var sk = key.OpenSubKey(sub))
-                            {
-                                if (sk == null) continue;
-                                string matchId = Convert.ToString(sk.GetValue("MatchingDeviceId") ?? "");
-                                string desc = Convert.ToString(sk.GetValue("DriverDesc") ?? "");
-                                string drvVer = Convert.ToString(sk.GetValue("DriverVersion") ?? "");
-                                if (string.IsNullOrEmpty(desc)) continue;
-
-                                bool isMining = desc.IndexOf("CMP", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                matchId.IndexOf("220D", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                matchId.IndexOf("1F0B", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                matchId.IndexOf("1E09", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                desc.IndexOf("3080", StringComparison.OrdinalIgnoreCase) >= 0;
-
-                                string role = isMining ? "高性能 3D 渲染 / 满血算力核心" : "主板视频信号输出卡 (接显示器)";
-                                string vram = "10 GB";
-                                if (matchId.IndexOf("1F0B", StringComparison.OrdinalIgnoreCase) >= 0) vram = "8 GB";
-                                else if (desc.IndexOf("Intel", StringComparison.OrdinalIgnoreCase) >= 0 || desc.IndexOf("Radeon", StringComparison.OrdinalIgnoreCase) >= 0 && !isMining) vram = "共享显存";
-
-                                hw.GpuList.Add(new GpuDeviceInfo
-                                {
-                                    Name = desc,
-                                    PciId = matchId,
-                                    DriverVersion = drvVer,
-                                    MemorySize = vram,
-                                    RoleTag = role,
-                                    IsMiningCard = isMining
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-            catch { }
-
-            if (hw.GpuList.Count == 0)
-            {
-                hw.GpuList.Add(new GpuDeviceInfo
-                {
-                    Name = status.GpuDesc,
-                    PciId = status.GpuId,
-                    DriverVersion = status.DriverVersion,
-                    MemorySize = "10 GB GDDR6X",
-                    RoleTag = "高性能 3D 渲染核心",
-                    IsMiningCard = true
-                });
-            }
+            foreach (var d in Devices.All)
+                hw.GpuList.Add(new GpuDeviceInfo {Name=d.Name, PciId=d.HardwareId,DriverVersion=d.Driver,MemorySize=d.Vram,
+                    RoleTag=d.Virtual?"虚拟显示":d.Supported?"CMP":"显示适配器",IsMiningCard=d.Supported});
         }
 
         private static void DetectGpu(SystemStatus status)
         {
-            try
-            {
-                const string classRoot = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
-                using (var key = Registry.LocalMachine.OpenSubKey(classRoot))
-                {
-                    if (key != null)
-                    {
-                        foreach (var subName in key.GetSubKeyNames())
-                        {
-                            if (subName.Length != 4) continue;
-                            using (var subKey = key.OpenSubKey(subName))
-                            {
-                                if (subKey == null) continue;
-                                var matchId = Convert.ToString(subKey.GetValue("MatchingDeviceId") ?? "");
-                                var desc = Convert.ToString(subKey.GetValue("DriverDesc") ?? "");
-                                var drvVer = Convert.ToString(subKey.GetValue("DriverVersion") ?? "");
-
-                                // 支持全系列 CMP：90HX(220D) / 40HX(1F0B,21C4) / 50HX(1E09)，
-                                // 以及已被伪装成任意 GeForce 的情况
-                                bool isCmpCard = matchId.IndexOf("220D", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 matchId.IndexOf("1F0B", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 matchId.IndexOf("21C4", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 matchId.IndexOf("1E09", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 desc.IndexOf("CMP", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                 (desc.IndexOf("GeForce", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                                                  matchId.IndexOf("10DE", StringComparison.OrdinalIgnoreCase) >= 0);
-
-                                if (isCmpCard)
-                                {
-                                    status.GpuDesc = desc;
-                                    status.GpuId = matchId;
-                                    status.ClassSubKey = subName;
-                                    status.DriverVersion = drvVer;
-                                    // 描述里已经没有 CMP 字样，说明被伪装过（不限于 3080）
-                                    if (desc.IndexOf("CMP", StringComparison.OrdinalIgnoreCase) < 0)
-                                    {
-                                        status.IsSpoofedTo3080 = true;
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            catch { }
+            Device d=Devices.Current;
+            if(d==null) return;
+            status.GpuDesc=d.Name;
+            status.GpuId=d.HardwareId;
+            status.ClassSubKey=d.Subkey;
+            status.DriverVersion=d.Driver;
+            status.IsSpoofedTo3080=d.Renamed;
         }
 
-        private static void DetectOverlay(SystemStatus status)
+        [DllImport("kernel32.dll")] private static extern bool GetFirmwareType(out uint type);
+        [DllImport("kernel32.dll")] private static extern ulong GetTickCount64();
+
+        internal static void DetectOverlay(SystemStatus status)
         {
             try
             {
@@ -539,6 +453,7 @@ namespace CMP90HXToolbox
                 {
                     if (key != null)
                     {
+                        status.SecureBootKnown=key.GetValue("UEFISecureBootEnabled")!=null;
                         int secVal = Convert.ToInt32(key.GetValue("UEFISecureBootEnabled") ?? 0);
                         status.SecureBootEnabled = (secVal == 1);
                     }

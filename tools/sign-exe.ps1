@@ -3,7 +3,7 @@
 #
 #  用法：
 #    powershell -ExecutionPolicy Bypass -File sign-exe.ps1
-#      → 用本机已有的代码签名证书签 D:\app 下的两个 exe
+#      → 用本机已有的代码签名证书签项目根目录下的主程序
 #    powershell ... -File sign-exe.ps1 -CreateCert
 #      → 没有证书时，新建一张自签名证书（10 年有效）再签
 #    powershell ... -File sign-exe.ps1 -TrustCert
@@ -29,11 +29,7 @@ $ErrorActionPreference = 'Stop'
 function Write-Step($text, $color = 'Gray') { Write-Host $text -ForegroundColor $color }
 
 if (-not $Files -or $Files.Count -eq 0) {
-    $Files = @(
-        'D:\app\90HX Studio.exe',
-        'D:\app\HX家族多功能工具箱.exe',
-        'C:\Users\19227\Desktop\90HX Studio.exe'
-    )
+    $Files = @(Join-Path $PSScriptRoot '..\90HX Studio.exe')
 }
 $Files = $Files | Where-Object { Test-Path $_ }
 

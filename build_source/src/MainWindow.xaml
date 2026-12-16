@@ -942,7 +942,6 @@
                             <RadioButton Name="NavItemOverlay" Style="{StaticResource NavItemBtn}" Content="游戏覆盖" Tag="M7,10 H17 A4,4 0 0 1 17,18 H7 A4,4 0 0 1 7,10 Z M10,12.5 V15.5 M8.25,14 H11.75 M15.5,13.5 H15.6 M17,15.5 H17.1" />
                             <TextBlock Text="固件解锁" Style="{StaticResource NavGroupTitle}" Margin="0,10,0,4" />
                             <RadioButton Name="NavItemMatrix" Style="{StaticResource NavItemBtn}" Content="90HX 解锁" Tag="M13.5,3 L5.5,13.5 H11.5 L10.5,21 L18.5,10.5 H12.5 Z" />
-                            <RadioButton Name="NavItemUnlock50" Style="{StaticResource NavItemBtn}" Content="50HX 解锁" Tag="M8,8 H16 V16 H8 Z M4,10.5 H8 M4,13.5 H8 M16,10.5 H20 M16,13.5 H20 M10.5,4 V8 M13.5,4 V8 M10.5,16 V20 M13.5,16 V20" />
                             <RadioButton Name="NavItemUnlock40" Style="{StaticResource NavItemBtn}" Content="40HX 解锁" Tag="M8,8 H16 V16 H8 Z M4,10.5 H8 M4,13.5 H8 M16,10.5 H20 M16,13.5 H20 M10.5,4 V8 M13.5,4 V8 M10.5,16 V20 M13.5,16 V20" />
 
                             <TextBlock Text="进阶协同" Style="{StaticResource NavGroupTitle}" Margin="0,10,0,4" />
@@ -1681,74 +1680,6 @@
                     </Border>
                 </Grid>
 
-            </Grid>
-
-            <Grid Name="PageUnlock50" Visibility="Collapsed" Margin="20,16,20,12">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-
-                <StackPanel Grid.Row="0" Margin="0,0,0,14">
-                    <StackPanel Orientation="Horizontal">
-                        <Border Width="4" Height="17" CornerRadius="2" Background="{StaticResource AccentBlue}" Margin="0,0,10,0" VerticalAlignment="Center" />
-                        <TextBlock Text="CMP 50HX 解锁" Style="{StaticResource PageTitle}" />
-                    </StackPanel>
-                    <TextBlock Text="TU102 · 算力解锁 + PCIe Gen2" Style="{StaticResource PageDesc}" Margin="0,3,0,0" />
-                </StackPanel>
-
-                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="24,4,24,24">
-                    <StackPanel>
-
-                        <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderLight}" BorderThickness="1" CornerRadius="12" Padding="22,16" Margin="0,0,0,12" Effect="{StaticResource ShadowCard}">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Border Name="DotDotUnlock50" Width="8" Height="8" CornerRadius="4" Background="#94A3B8" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                        <TextBlock Name="TxtUnlock50Device" Text="未检测到本机显卡" FontWeight="SemiBold" FontSize="13" Foreground="{StaticResource TextMain}" />
-                                    </StackPanel>
-                                    <TextBlock Name="TxtUnlock50Detail" Text="PCI ID 10DE:1E09 · 插好卡后点右侧重新检测" FontSize="11" Foreground="{StaticResource TextMuted}" Margin="0,6,0,0" TextWrapping="Wrap" />
-                                </StackPanel>
-                                <Button Grid.Column="1" Name="BtnUnlock50Detect" Content="重新检测" Style="{StaticResource StandardBtn}" Height="32" Padding="14,0,14,0" VerticalAlignment="Center" />
-                            </Grid>
-                        </Border>
-
-                        <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderLight}" BorderThickness="1" CornerRadius="12" Padding="22,18" Margin="0,0,0,12" Effect="{StaticResource ShadowCard}">
-                            <StackPanel>
-                                <TextBlock Text="解锁工具" FontWeight="SemiBold" Foreground="{StaticResource TextMain}" FontSize="13.5" />
-                                <TextBlock Text="Windows 安装器会自动部署 EFI 固件与 Gen2 驱动，全程约一分钟，不需要联网。" FontSize="11" Foreground="{StaticResource TextMuted}" Margin="0,4,0,12" TextWrapping="Wrap" />
-
-                                <WrapPanel>
-                                    <Button Name="BtnUnlock50Install" Content="启动安装器" Style="{StaticResource PrimaryBtn}" Height="34" Padding="16,0,16,0" Margin="0,0,8,0" />
-                                    <Button Name="BtnUnlock50Uninstall" Content="卸载解锁" Style="{StaticResource StandardBtn}" Height="34" Padding="14,0,14,0" Margin="0,0,8,0" />
-                                    <Button Name="BtnUnlock50Folder" Content="工具目录" Style="{StaticResource StandardBtn}" Height="34" Padding="14,0,14,0" Margin="0,0,8,0" />
-                                    <Button Name="BtnUnlock50Check" ToolTip="运行 50HXCheck.exe 自动诊断算力与 PCIe 链路状态，纯只读；日志在 %LOCALAPPDATA%\50HXUnlock\logs" Content="一键诊断" Style="{StaticResource StandardBtn}" Height="34" Padding="14,0,14,0" />
-                                </WrapPanel>
-
-                                <TextBlock Name="TxtUnlock50Status" Text="状态: 待操作" Foreground="{StaticResource TextSub}" FontSize="11" Margin="0,12,0,0" />
-                            </StackPanel>
-                        </Border>
-
-                        <Border Background="#FFFDF5" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="12" Padding="22,16" Margin="0,0,0,12" Effect="{StaticResource ShadowCard}">
-                            <StackPanel>
-                                <TextBlock Text="⚠️ 前置条件（缺一不可）" FontWeight="Bold" Foreground="{StaticResource TextMain}" FontSize="13" Margin="0,0,0,8" />
-                                <TextBlock Text="• Above 4G Decoding = Enabled，关闭会静默失败&#x0a;• Secure Boot = Disabled，固件无微软签名&#x0a;• CSM = Disabled，需要纯 UEFI&#x0a;• Fast Boot = Disabled，否则会跳过固件&#x0a;• 建议插在 CPU 直连的 PCIe 插槽" TextWrapping="Wrap" Foreground="{StaticResource TextSub}" FontSize="11.5" LineHeight="20" />
-                            </StackPanel>
-                        </Border>
-
-                        <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderLight}" BorderThickness="1" CornerRadius="12" Padding="22,16" Effect="{StaticResource ShadowCard}">
-                            <StackPanel>
-                                <TextBlock Text="能力与限制" FontWeight="SemiBold" Foreground="{StaticResource TextMain}" FontSize="13.5" Margin="0,0,0,8" />
-                                <TextBlock Text="• 算力：FP32 约 0.43 → 13.5 TFLOPS（约 31.7 倍），DP4A 约 28.4 倍&#x0a;• PCIe：Gen1 → Gen2，但只有 x4。这是芯片层锁死，焊回 x16 也不生效&#x0a;• 显示输出：物理没有接口，画面必须由核显或亮机卡输出&#x0a;• 光追：该卡解锁后依然不可用&#x0a;• 支持 10GB 与 20GB 两种板型" TextWrapping="Wrap" Foreground="{StaticResource TextMuted}" FontSize="11" LineHeight="18" />
-                            </StackPanel>
-                        </Border>
-
-                    </StackPanel>
-                </ScrollViewer>
             </Grid>
 
             <Grid Name="PageUnlock40" Visibility="Collapsed" Margin="20,16,20,12">

@@ -32,6 +32,8 @@ namespace CMP90HXToolbox
         public static string UpdateManifestUrl = "";
         /// <summary>全局加速前缀（作用于 GitHub 下载），留空则直连。</summary>
         public static string DownloadProxy = "";
+        public static string UpdateSource = "auto";
+        public static int LatestSequence;
         /// <summary>代理模式：system=跟随系统 / manual=手动地址 / direct=不使用代理</summary>
         public static string ProxyMode = "system";
         /// <summary>手动代理地址，如 http://127.0.0.1:7890</summary>
@@ -43,10 +45,7 @@ namespace CMP90HXToolbox
             {
                 try
                 {
-                    string d = Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                        "CMP90HX_Toolbox");
-                    return d;
+                    return NativeCore.GetDataDirectory();
                 }
                 catch { return null; }
             }
@@ -91,6 +90,8 @@ namespace CMP90HXToolbox
                         else if (string.Equals(k, "theme", StringComparison.OrdinalIgnoreCase)) Theme = v;
                         else if (string.Equals(k, "dlssBaseUrl", StringComparison.OrdinalIgnoreCase)) DlssBaseUrl = v;
                         else if (string.Equals(k, "updateManifestUrl", StringComparison.OrdinalIgnoreCase)) UpdateManifestUrl = v;
+                        else if (k=="updateSource" && ReleaseFeed.IsSource(v)) UpdateSource=v;
+                        else if (k=="latestSequence") int.TryParse(v,out LatestSequence);
                         else if (string.Equals(k, "downloadProxy", StringComparison.OrdinalIgnoreCase)) DownloadProxy = v;
                         else if (string.Equals(k, "proxyMode", StringComparison.OrdinalIgnoreCase)) ProxyMode = v;
                         else if (string.Equals(k, "proxyAddress", StringComparison.OrdinalIgnoreCase)) ProxyAddress = v;
@@ -152,10 +153,18 @@ namespace CMP90HXToolbox
                     sb.AppendLine("theme=" + (Theme ?? "light"));
                     sb.AppendLine("dlssBaseUrl=" + (DlssBaseUrl ?? ""));
                     sb.AppendLine("updateManifestUrl=" + (UpdateManifestUrl ?? ""));
+                    sb.AppendLine("updateSource="+UpdateSource);
+                    sb.AppendLine("latestSequence="+LatestSequence);
                     sb.AppendLine("downloadProxy=" + (DownloadProxy ?? ""));
                     sb.AppendLine("proxyMode=" + (ProxyMode ?? "system"));
                     sb.AppendLine("proxyAddress=" + (ProxyAddress ?? ""));
-                    File.WriteAllText(p, sb.ToString(), new UTF8Encoding(false));
+                    string staging=p+"."+Guid.NewGuid().ToString("N")+".tmp";
+                    try {
+                        File.WriteAllText(staging,sb.ToString(),new UTF8Encoding(false));
+                        if(File.Exists(p)) File.Replace(staging,p,null); else File.Move(staging,p);
+                    } finally {
+                        if(File.Exists(staging)) File.Delete(staging);
+                    }
                     LastError = null;
                     return true;
                 }

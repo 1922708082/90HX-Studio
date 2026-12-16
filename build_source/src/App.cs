@@ -1,5 +1,5 @@
 ﻿using System.Net;
-﻿using System.Reflection;
+using System.Reflection;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System;
@@ -29,37 +29,29 @@ namespace CMP90HXToolbox
         /// WebView2 的托管程序集以嵌入资源形式随 exe 分发（保持单文件），
         /// 由这里在首次解析时从内存加载，无需在 exe 旁边放 dll。
         /// </summary>
+        private static readonly Dictionary<string,Assembly> Embedded=new Dictionary<string,Assembly>(StringComparer.OrdinalIgnoreCase);
         static App()
         {
-            try { AppDomain.CurrentDomain.AssemblyResolve += ResolveEmbeddedAssembly; } catch { }
+            AppDomain.CurrentDomain.AssemblyResolve += ResolveEmbeddedAssembly;
         }
 
         private static Assembly ResolveEmbeddedAssembly(object sender, ResolveEventArgs args)
         {
-            try
-            {
-                string simpleName = new AssemblyName(args.Name).Name;
-                if (simpleName != "Microsoft.Web.WebView2.Core" &&
-                    simpleName != "Microsoft.Web.WebView2.Wpf") return null;
-
-                Assembly self = Assembly.GetExecutingAssembly();
-                using (Stream s = self.GetManifestResourceStream(simpleName + ".dll"))
-                {
-                    if (s == null) return null;
-                    byte[] buf = new byte[s.Length];
-                    int offset = 0;
-                    while (offset < buf.Length)
-                    {
-                        int n = s.Read(buf, offset, buf.Length - offset);
-                        if (n <= 0) break;
-                        offset += n;
+            string name=new AssemblyName(args.Name).Name;
+            if(name!="Microsoft.Web.WebView2.Core" && name!="Microsoft.Web.WebView2.Wpf") return null;
+            // Assembly.Load(byte[]) 不参与常规加载上下文的缓存。WPF 和窗体必须引用同一个 Core 实例。
+            lock(Embedded) {
+                Assembly result;
+                if(Embedded.TryGetValue(name,out result)) return result;
+                using(Stream input=typeof(App).Assembly.GetManifestResourceStream(name+".dll")) {
+                    if(input==null) return null;
+                    using(var bytes=new MemoryStream()) {
+                        input.CopyTo(bytes);
+                        result=Assembly.Load(bytes.ToArray());
+                        Embedded.Add(name,result);
+                        return result;
                     }
-                    return Assembly.Load(buf);
                 }
-            }
-            catch
-            {
-                return null;
             }
         }
 
@@ -188,11 +180,6 @@ namespace CMP90HXToolbox
         private RadioButton _radioChannelD;
         private FrameworkElement _panelUsbPicker;
         private Button _btnApplyComputeOnly;
-        private Button _btnRun40hxInstaller;
-        private Button _btnRun40hxCheck;
-        private Button _btnRun30hxSetup;
-        private Button _btnRun30hxReBar;
-        private Button _btnOpenToolkitFolder;
         private Button _btnDeploy90hxCompute;
         private Button _btnDeploy90hxFull;
         private List<NativeCore.InstalledMiningGpu> _cachedMiningGpus;
@@ -488,69 +475,9 @@ namespace CMP90HXToolbox
             }
         }
 
-        /// <summary>
-        /// 黑窗探针：启动 3 秒后枚举本进程的子进程并写日志。
-        /// 目的不是修，而是拿到证据——之前把闪屏和两处 cmd 都排除了，
-        /// 一直靠猜；有了这份清单就能一眼看出是哪个子进程弹的黑窗。
-        /// </summary>
-        private static void ProbeChildProcessesAsync()
-        {
-            System.Threading.ThreadPool.QueueUserWorkItem(delegate
-            {
-                try
-                {
-                    System.Threading.Thread.Sleep(3000);
-                    int self = System.Diagnostics.Process.GetCurrentProcess().Id;
-                    System.Text.StringBuilder sb = new System.Text.StringBuilder();
-                    sb.AppendLine("[探针] 本进程 PID=" + self + " 的子进程：");
-                    using (System.Management.ManagementObjectSearcher searcher =
-                           new System.Management.ManagementObjectSearcher(
-                               "SELECT ProcessId,Name,CommandLine FROM Win32_Process WHERE ParentProcessId=" + self))
-                    {
-                        int n = 0;
-                        foreach (System.Management.ManagementObject mo in searcher.Get())
-                        {
-                            n++;
-                            sb.AppendLine("  - " + mo["Name"] + " pid=" + mo["ProcessId"] +
-                                          " cmd=" + mo["CommandLine"]);
-                        }
-                        if (n == 0) sb.AppendLine("  （无子进程）");
-                    }
-                    try
-                    {
-                        string probeDir = System.IO.Path.Combine(
-                            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                            "CMP90HX_Toolbox", "logs");
-                        System.IO.Directory.CreateDirectory(probeDir);
-                        System.IO.File.AppendAllText(
-                            System.IO.Path.Combine(probeDir, "blackwindow-probe.log"),
-                            DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + Environment.NewLine + sb.ToString(),
-                            System.Text.Encoding.UTF8);
-                    }
-                    catch { }
-                }
-                catch (Exception ex)
-                {
-                    try
-                    {
-                        string probeDir2 = System.IO.Path.Combine(
-                            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                            "CMP90HX_Toolbox", "logs");
-                        System.IO.Directory.CreateDirectory(probeDir2);
-                        System.IO.File.AppendAllText(
-                            System.IO.Path.Combine(probeDir2, "blackwindow-probe.log"),
-                            DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " [探针失败] " + ex.Message + Environment.NewLine,
-                            System.Text.Encoding.UTF8);
-                    }
-                    catch { }
-                }
-            });
-        }
-
         [STAThread]
         public static void Main(string[] args)
         {
-            try { ProbeChildProcessesAsync(); } catch { }
             // 只启用 TLS 1.2 / 1.3。
             // 严禁在这里挂 ServerCertificateValidationCallback = return true：
             // 本程序以管理员权限运行，且会下载并执行更新包，关闭证书校验等于
@@ -565,7 +492,7 @@ namespace CMP90HXToolbox
             // 命令行开关统一解析。
             // --powersave 优先级最高：它由计划任务以后台守护进程方式拉起，与界面无关。
             bool isPowerSaveMode = false;
-            bool useLegacyUi = false;
+
             if (args != null && args.Length > 0)
             {
                 foreach (var arg in args)
@@ -576,112 +503,16 @@ namespace CMP90HXToolbox
                     {
                         isPowerSaveMode = true;
                     }
-                    else if (string.Equals(cleanArg, "--legacy", StringComparison.OrdinalIgnoreCase))
-                    {
-                        useLegacyUi = true;
-                    }
+                    // 旧入口与新入口共用 WebView，避免旧窗口绕过暂停和设备校验。
                 }
             }
 
-            if (isPowerSaveMode)
-            {
-                // 6.2.1：动态节能整体暂停。计划任务若仍留在系统里，登录时还会以
-                // --powersave 拉起本程序；这里不再进入守护循环，只做一次清理后退出，
-                // 让「风扇不转」在用户升级后自然恢复。
-                RestorePowerSaveOnDisabledBuild();
-                return;
-            }
+            // 暂停状态下旧计划任务只退出，不写驱动参数或更改计划任务。
+            if (isPowerSaveMode) return;
 
-            // 默认入口：新版 WebView2 界面。
-            // 旧 WPF 界面保留 --legacy 开关，待新版把业务接线完成后再整块移除。
-            if (!useLegacyUi)
-            {
-                RunWebShell();
-                return;
-            }
-
-            try
-            {
-                bool isNewInstance = false;
-                Mutex mutex = null;
-                try
-                {
-                    mutex = NativeCore.CreateGlobalMutex("CMP90HX_Toolbox_SingleInstance_App_Mutex", out isNewInstance);
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    isNewInstance = false;
-                }
-                catch
-                {
-                    isNewInstance = true;
-                }
-
-                if (!isNewInstance || mutex == null)
-                {
-                    ActivateExistingInstance();
-                    if (mutex != null) { try { mutex.Close(); } catch { } }
-                    return;
-                }
-
-                try
-                {
-                    CleanupUpdateLeftovers();
-                    var app = new App();
-                    app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-
-                    app.DispatcherUnhandledException += (s, e) =>
-                    {
-                        try
-                        {
-                            File.AppendAllText(Path.Combine(NativeCore.GetLogsDirectory(), "crash.log"),
-                                "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] DispatcherUnhandledException: " + e.Exception.ToString() + "\r\n");
-                        }
-                        catch { }
-                        e.Handled = true;
-                    };
-                    AppDomain.CurrentDomain.UnhandledException += (s, e) =>
-                    {
-                        try
-                        {
-                            File.AppendAllText(Path.Combine(NativeCore.GetLogsDirectory(), "crash.log"),
-                                "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] AppDomainUnhandledException: " + e.ExceptionObject.ToString() + "\r\n");
-                        }
-                        catch { }
-                    };
-
-                    app.InitializeComponent();
-                    app.Run();
-                }
-                catch (Exception ex)
-                {
-                    try
-                    {
-                        File.AppendAllText(Path.Combine(NativeCore.GetLogsDirectory(), "crash.log"),
-                            "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] Main crash: " + ex.ToString() + "\r\n");
-                    }
-                    catch { }
-                    ModernMessageBox.Show("程序启动严重错误:\n" + ex.Message + "\n\n详细日志已保存至数据目录:\n" + Path.Combine(NativeCore.GetLogsDirectory(), "crash.log"), "90HX Studio", MessageBoxButton.OK, MessageBoxImage.Error);
-                }
-                finally
-                {
-                    if (mutex != null && isNewInstance)
-                    {
-                        try { mutex.ReleaseMutex(); } catch { }
-                        try { mutex.Close(); } catch { }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                ModernMessageBox.Show("进程启动致命异常: " + ex.Message, "90HX Studio", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            RunWebShell();
         }
 
-        /// <summary>
-        /// 启动 WebView2 宿主窗口（新界面）。
-        /// 与旧界面互不干扰：不接管单实例互斥体，可同时开着便于对照验收。
-        /// </summary>
         private static void RunWebShell()
         {
             try
@@ -701,8 +532,8 @@ namespace CMP90HXToolbox
                 catch { }
                 ModernMessageBox.Show(
                     "新界面启动失败：\n" + ex.Message +
-                    "\n\n不影响旧界面——不加 --shell 启动即可继续使用。",
-                    "HX Studio 6.x", MessageBoxButton.OK, MessageBoxImage.Error);
+                    "\n\n请检查 WebView2 运行时和程序日志。",
+                    "HX Studio 7.x", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -716,7 +547,6 @@ namespace CMP90HXToolbox
                     string[] candidates = new string[] {
                         Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"build_source\src\SplashWindow.xaml"),
                         Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SplashWindow.xaml"),
-                        @"D:\app\build_source\src\SplashWindow.xaml"
                     };
                     foreach (var c in candidates)
                     {
@@ -750,7 +580,6 @@ namespace CMP90HXToolbox
                     string[] candidates = new string[] {
                         Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"build_source\src\MainWindow.xaml"),
                         Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "MainWindow.xaml"),
-                        @"D:\app\build_source\src\MainWindow.xaml"
                     };
 
                     foreach (var c in candidates)
@@ -880,7 +709,6 @@ namespace CMP90HXToolbox
                 (RadioButton)_window.FindName("NavItemSpoof"),
                 (RadioButton)_window.FindName("NavItemOverlay"),
                 (RadioButton)_window.FindName("NavItemMatrix"),
-                (RadioButton)_window.FindName("NavItemUnlock50"),
                 (RadioButton)_window.FindName("NavItemUnlock40"),
                 (RadioButton)_window.FindName("NavItemDualGpu"),
                 (RadioButton)_window.FindName("NavItemDlss"),
@@ -894,7 +722,6 @@ namespace CMP90HXToolbox
                 (Grid)_window.FindName("PageSpoof"),
                 (Grid)_window.FindName("PageOverlay"),
                 (Grid)_window.FindName("PageMatrix"),
-                (Grid)_window.FindName("PageUnlock50"),
                 (Grid)_window.FindName("PageUnlock40"),
                 (Grid)_window.FindName("PageDualGpu"),
                 (Grid)_window.FindName("PageDlss"),
@@ -1136,11 +963,6 @@ namespace CMP90HXToolbox
             _radioChannelD = (RadioButton)_window.FindName("RadioChannelD");
             _panelUsbPicker = (FrameworkElement)_window.FindName("PanelUsbPicker");
             _btnApplyComputeOnly = (Button)_window.FindName("BtnApplyComputeOnly");
-            _btnRun40hxInstaller = (Button)_window.FindName("BtnRun40hxInstaller");
-            _btnRun40hxCheck = (Button)_window.FindName("BtnRun40hxCheck");
-            _btnRun30hxSetup = (Button)_window.FindName("BtnRun30hxSetup");
-            _btnRun30hxReBar = (Button)_window.FindName("BtnRun30hxReBar");
-            _btnOpenToolkitFolder = (Button)_window.FindName("BtnOpenToolkitFolder");
             _btnDeploy90hxCompute = (Button)_window.FindName("BtnDeploy90hxCompute");
             _btnDeploy90hxFull = (Button)_window.FindName("BtnDeploy90hxFull");
 
@@ -1306,8 +1128,6 @@ namespace CMP90HXToolbox
                 }
             }
 
-            WireUnlockPage("Unlock50", "50hx", "50HX", "50HX");
-            WireUnlockPage("Unlock40", "40hx", "40HX", "40HX");
 
             // ===== 软件更新页：打开数据目录 + 全局下载线路 =====
             Button btnOpenDataDir = _window.FindName("BtnOpenDataDir") as Button;
@@ -1354,10 +1174,10 @@ namespace CMP90HXToolbox
                 aboutCheck.Click += (s, e) =>
                 {
                     // 跳到「软件更新」页（导航索引 11）
-                    if (_navItems != null && _navItems.Length > 11 && _navItems[11] != null)
-                        _navItems[11].IsChecked = true;
+                    if (_navItems != null && _navItems.Length > 10 && _navItems[10] != null)
+                        _navItems[10].IsChecked = true;
                     else
-                        SwitchPage(11, true);
+                        SwitchPage(10, true);
                 };
             }
 
@@ -2008,18 +1828,6 @@ namespace CMP90HXToolbox
                     bool ok = await System.Threading.Tasks.Task.Factory.StartNew(() => NativeCore.RestoreBcdFromBackup(LogCallback));
                     _btnRestoreBcdBackup.IsEnabled = true;
                     if (ok) ModernMessageBox.Show("引导配置已还原，请重启验证。", "还原完成", MessageBoxButton.OK, MessageBoxImage.Information);
-                };
-            }
-
-            if (_btnOpenToolkitFolder != null)
-            {
-                _btnOpenToolkitFolder.Click += (s, e) =>
-                {
-                    string dir = @"D:\app\build_source\mining_unlock_toolkit";
-                    if (Directory.Exists(dir))
-                    {
-                        Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });
-                    }
                 };
             }
 
@@ -3455,9 +3263,9 @@ private void RefreshSystemStatus()
                         // 发现新版本时自动跳到「软件更新」页，让用户直接看到版本对比与下载入口
                         try
                         {
-                            if (_navItems != null && _navItems.Length > 11 && _navItems[11] != null)
+                            if (_navItems != null && _navItems.Length > 10 && _navItems[10] != null)
                             {
-                                _navItems[11].IsChecked = true;
+                                _navItems[10].IsChecked = true;
                             }
                         }
                         catch { }
@@ -3525,87 +3333,6 @@ private void RefreshSystemStatus()
             if (i <= 0) return fallback;
             string p = text.Substring(0, i).Trim();
             return p.Length == 0 ? fallback : p;
-        }
-
-        /// <summary>绑定 40HX / 50HX 解锁页的检测与工具按钮。</summary>
-        private void WireUnlockPage(string key, string toolkit, string exePrefix, string modelMatch)
-        {
-            Button detect = _window.FindName("Btn" + key + "Detect") as Button;
-            Button install = _window.FindName("Btn" + key + "Install") as Button;
-            Button check = _window.FindName("Btn" + key + "Check") as Button;
-            Button uninstall = _window.FindName("Btn" + key + "Uninstall") as Button;
-            Button folder = _window.FindName("Btn" + key + "Folder") as Button;
-            Border dot = _window.FindName("DotDot" + key) as Border;
-            TextBlock dev = _window.FindName("Txt" + key + "Device") as TextBlock;
-            TextBlock detail = _window.FindName("Txt" + key + "Detail") as TextBlock;
-            TextBlock status = _window.FindName("Txt" + key + "Status") as TextBlock;
-
-            Action refresh = delegate
-            {
-                try
-                {
-                    NativeCore.InstalledMiningGpu found = null;
-                    var gpus = GpuHardwareManager.DetectAllMiningGpus();
-                    if (gpus != null)
-                    {
-                        for (int i = 0; i < gpus.Count; i++)
-                        {
-                            string m = gpus[i].DetectedModel == null ? "" : gpus[i].DetectedModel;
-                            if (m.IndexOf(modelMatch, StringComparison.OrdinalIgnoreCase) >= 0) { found = gpus[i]; break; }
-                        }
-                    }
-
-                    if (found != null)
-                    {
-                        if (dot != null) dot.Background = new SolidColorBrush(Color.FromRgb(22, 163, 74));
-                        if (dev != null) dev.Text = "已检测到 " + found.DetectedModel;
-                        if (detail != null) detail.Text = "槽位 " + (found.SlotIndex + 1) + " · " + (found.CurrentDesc == null ? "" : found.CurrentDesc);
-                    }
-                    else
-                    {
-                        if (dot != null) dot.Background = new SolidColorBrush(Color.FromRgb(148, 163, 184));
-                        if (dev != null) dev.Text = "未检测到 " + modelMatch + " 显卡";
-                        if (detail != null) detail.Text = "插好卡后点右侧重新检测";
-                    }
-                }
-                catch { }
-            };
-
-            if (detect != null) detect.Click += (s, e) => { refresh(); };
-            if (install != null)
-            {
-                install.Click += (s, e) =>
-                {
-                    EcosystemPatchManager.LaunchToolkitApp(toolkit, exePrefix + "Installer.exe", LogCallback);
-                    if (status != null) status.Text = "状态: 已启动安装器，请按提示操作";
-                };
-            }
-            if (check != null)
-            {
-                check.Click += (s, e) =>
-                {
-                    EcosystemPatchManager.LaunchToolkitApp(toolkit, exePrefix + "Check.exe", LogCallback);
-                    if (status != null) status.Text = "状态: 已启动检查器（只读诊断）";
-                };
-            }
-            if (uninstall != null)
-            {
-                uninstall.Click += (s, e) =>
-                {
-                    EcosystemPatchManager.LaunchToolkitApp(toolkit, exePrefix + "Uninstaller.exe", LogCallback);
-                    if (status != null) status.Text = "状态: 已启动卸载程序";
-                };
-            }
-            if (folder != null)
-            {
-                folder.Click += (s, e) =>
-                {
-                    EcosystemPatchManager.OpenToolkitFolder(toolkit, LogCallback);
-                    if (status != null) status.Text = "状态: 已打开工具目录";
-                };
-            }
-
-            refresh();
         }
 
         /// <summary>把按钮的 Tag 当 URL，点击时用默认浏览器打开。</summary>
