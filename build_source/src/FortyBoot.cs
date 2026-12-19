@@ -1,0 +1,172 @@
+﻿using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Security.Cryptography;
+
+namespace CMP90HXToolbox
+{
+    // 仅在本机 Windows 引导所在 GPT 分区上使用一份固定镜像。
+    // 不替换 bootmgfw.efi / bootx64.efi，不改 BootOrder，也不接收外部路径。
+    internal static class FortyBoot
+    {
+        internal const string Digest="6971F41079FCB76D48E0C48261BB4240D07F789F9165B116505215916CDFA16B";
+        internal const string ImagePath=@"\EFI\HXStudio40\40HXUNLK.EFI";
+        internal const string WindowsPath=@"\EFI\Microsoft\Boot\bootmgfw.efi";
+        internal const ushort Slot=0x4A40;
+        internal const string Label="HX Studio - CMP 40HX (once)";
+
+        internal static bool ValidImage(byte[] data)
+        {
+            if(data==null || data.Length!=585184) return false;
+            using(var sha=SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(data)).Replace("-","")==Digest;
+        }
+
+        // 只接受规范 HD(GPT)/File(Windows)/End 的 Windows Boot Manager。
+        // 不继承 OptionalData、附加参数或来自网页的设备路径。
+        internal static byte[] WindowsDisk(byte[] option)
+        {
+            const string error="无法确认标准 Windows UEFI 引导，已停止。";
+            if(option==null || option.Length<60 || (BitConverter.ToUInt32(option,0)&1)==0)
+                throw new InvalidDataException(error);
+            int n=BitConverter.ToUInt16(option,4),p=6;
+            while(p+2<=option.Length && BitConverter.ToUInt16(option,p)!=0) p+=2;
+            p+=2;
+            if(n<52 || p+n>option.Length || option[p]!=4 || option[p+1]!=1 ||
+                BitConverter.ToUInt16(option,p+2)!=42 || option[p+40]!=2 || option[p+41]!=2 ||
+                BitConverter.ToUInt32(option,p+4)==0 || BitConverter.ToUInt64(option,p+8)==0 ||
+                BitConverter.ToUInt64(option,p+16)==0 || DiskId(option.Skip(p).Take(42).ToArray())==Guid.Empty)
+                throw new InvalidDataException(error);
+            int f=p+42, end=p+n-4;
+            if(option[f]!=4 || option[f+1]!=4 || BitConverter.ToUInt16(option,f+2)!=end-f ||
+                BitConverter.ToUInt32(option,end)!=0x0004ff7f ||
+                !String.Equals(Encoding.Unicode.GetString(option,f+4,end-f-4),WindowsPath+"\0",StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException(error);
+            return option.Skip(p).Take(42).ToArray();
+        }
+        internal static Guid DiskId(byte[] disk) { return new Guid(disk.Skip(24).Take(16).ToArray()); }
+
+        internal static byte[] Option(byte[] disk)
+        {
+            if(disk==null || disk.Length!=42) throw new InvalidDataException("分区信息不完整");
+            byte[] path=Encoding.Unicode.GetBytes(ImagePath+"\0");
+            using(var buf=new MemoryStream())
+            using(var w=new BinaryWriter(buf)) {
+                w.Write(1u);
+                w.Write((ushort)(disk.Length+4+path.Length+4));
+                w.Write(Encoding.Unicode.GetBytes(Label+"\0"));
+                w.Write(disk);
+                w.Write((byte)4); w.Write((byte)4); w.Write((ushort)(4+path.Length));
+                w.Write(path); w.Write(0x0004ff7fu);
+                return buf.ToArray();
+            }
+        }
+
+        // EFI 变量和磁盘操作分离，模拟测试不需要管理员权限。
+        internal interface Target {
+            byte[] Entry();
+            ushort? Next();
+            void AddEntry();
+            void Schedule();
+            void Cancel();
+            void DropEntry();
+            bool HasImage();
+            void CreateImage();
+            void DeleteImage();
+            void CheckOrder();
+        }
+
+        internal static void Require(bool ok,string message)
+        {
+            if(!ok) throw new InvalidOperationException(message);
+        }
+        internal static bool Ours(byte[] actual,byte[] expected) {
+            return actual!=null && actual.SequenceEqual(expected);
+        }
+        internal static void Install(Target t,byte[] expected)
+        {
+            t.CheckOrder();
+            Require(t.Next()==null,"已有下次启动安排，不能覆盖。");
+            byte[] existing=t.Entry();
+            Require(existing==null || Ours(existing,expected),"固件编号有冲突，不能覆盖。");
+            bool hadFile=t.HasImage(),adding=false,scheduling=false,madeFile=false;
+            try {
+                if(!hadFile) { t.CreateImage(); madeFile=true; }
+                Require(t.HasImage(),"写入后固件校验失败。");
+                t.CheckOrder();
+                if(existing==null) {
+                    Require(t.Entry()==null,"引导项已变化。");
+                    adding=true;
+                    t.AddEntry();
+                }
+                Require(Ours(t.Entry(),expected) && t.HasImage(),"引导项或镜像回读不符。");
+                t.CheckOrder();
+                Require(t.Next()==null,"下次启动项已变化。");
+                scheduling=true;
+                t.Schedule();
+                Require(t.Next()==Slot && Ours(t.Entry(),expected) && t.HasImage(),"下次启动未通过回读。");
+                t.CheckOrder();
+            } catch(Exception error) {
+                try {
+                    if(scheduling && t.Next()==Slot) {
+                        Require(Ours(t.Entry(),expected),"引导项已变化。");
+                        t.Cancel();
+                    }
+                    Require(t.Next()!=Slot,"下次启动仍有安排。");
+                    t.CheckOrder();
+                    if(adding && t.Entry()!=null) {
+                        Require(Ours(t.Entry(),expected),"检测到其他启动项。");
+                        t.DropEntry();
+                        Require(t.Entry()==null,"仍有残留启动项。");
+                    }
+                    if(madeFile && existing==null && t.HasImage()) t.DeleteImage();
+                } catch(Exception undo) {
+                    throw new IOException(error.Message+" 自动撤销未完成，请在关机前检查 40HX 状态。"+undo.Message);
+                }
+                throw;
+            }
+        }
+        internal static void Remove(Target t,byte[] expected)
+        {
+            t.CheckOrder();
+            var entry=t.Entry();
+            Require(entry==null || Ours(entry,expected),"编号已被其他启动项使用，未清理。");
+            if(t.Next()==Slot) {
+                Require(Ours(entry,expected),"无法确认下次启动项的归属，未修改。");
+                t.Cancel();
+                Require(t.Next()!=Slot,"撤销下次启动失败。");
+            }
+            if(entry!=null) {
+                t.CheckOrder();
+                Require(t.Next()!=Slot && Ours(t.Entry(),expected),"启动项已变化，停止清理。");
+                t.DropEntry();
+                Require(t.Entry()==null,"无法移除本工具的 40HX 启动项。");
+            }
+            t.CheckOrder();
+            Require(t.Next()!=Slot && t.Entry()==null,"引导状态已变化，保留固件。");
+            if(t.HasImage()) t.DeleteImage();
+            Require(!t.HasImage(),"40HX 文件没有完全移除。");
+        }
+
+        internal static string DeviceIssue(Device[] list,out Device card)
+        {
+            var candidates=list.Where(x=>x.Model!=null && x.Model.ModelName=="CMP 40HX").ToArray();
+            card=candidates.Length==1 ? candidates[0] : null;
+            if(candidates.Length==0) return "未发现 CMP 40HX";
+            if(card==null) return "发现多张 CMP 40HX，无法唯一定位目标。";
+            if(!card.Supported || card.Virtual || String.IsNullOrEmpty(card.Bus) || String.IsNullOrEmpty(card.Uuid))
+                return "CMP 40HX 驱动或 PCI 身份无法核对。";
+            if(list.Any(x=>x.Model!=null && x.Model.ModelName=="CMP 90HX"))
+                return "40HX 和 90HX 同时在场，固件无法保证只作用于 40HX。";
+            return "";
+        }
+
+        internal static string CheckVbios(string version)
+        {
+            if(String.IsNullOrWhiteSpace(version)) return "无法读取 40HX 的 VBIOS 版本。";
+            if(version=="90.06.67.00.06") return "该批次存在写保护兼容性风险，已停止。";
+            return "";
+        }
+    }
+}

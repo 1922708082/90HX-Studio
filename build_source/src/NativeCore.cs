@@ -990,7 +990,6 @@ namespace CMP90HXToolbox
                 {
                     if (entry.Description.IndexOf("Windows Boot Manager (Backup)", StringComparison.OrdinalIgnoreCase) >= 0 ||
                         entry.Description.IndexOf("90HX Unlock", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        entry.Description.IndexOf("40HX Unlock", StringComparison.OrdinalIgnoreCase) >= 0 ||
                         entry.Path.IndexOf("NVPermissive", StringComparison.OrdinalIgnoreCase) >= 0 ||
                         entry.Path.IndexOf("WildCompute", StringComparison.OrdinalIgnoreCase) >= 0 ||
                         entry.Path.IndexOf("Shell.efi", StringComparison.OrdinalIgnoreCase) >= 0)

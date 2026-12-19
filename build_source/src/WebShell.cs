@@ -40,6 +40,7 @@ namespace CMP90HXToolbox
            引导组并发 = 两串 bcdedit 交错（可以写坏 BCD）；
            下载组并发 = 两个线程写同一个 .part（文件损坏）。
            锁在收到该组的 ReplyOk/ReplyFail 时释放。 */
+        private static System.Threading.Semaphore _systemWrite;
         private static int _lockPcie;      // unlock.install / unlock.rollback
         private static int _lockDlss;      // dlss.deploy / dlss.remove / dlss.checkUpdate
         private static int _lockUpdate;    // update.download / update.apply
@@ -58,7 +59,7 @@ namespace CMP90HXToolbox
             if (action == null) return 0;
             // factory.reset 和 unlock.install/rollback 同组：都会改 BCD/ESP，
             // 两边并发执行等于两串 bcdedit 交错，可以把 BCD 写坏。
-            if (action == "power.disable" || action == "unlock.install" || action == "unlock.rollback" || action == "factory.reset" || action == "spoof.apply" || action == "spoof.restore" || action == "snapshot.restore") return 1;
+            if (action == "unlock.install40" || action == "unlock.remove40" || action == "power.disable" || action == "unlock.install" || action == "unlock.rollback" || action == "factory.reset" || action == "spoof.apply" || action == "spoof.restore" || action == "snapshot.restore") return 1;
             if (action == "dlss.deploy" || action == "dlss.remove" || action == "dlss.checkUpdate") return 2;
             if (action == "update.download" || action == "update.apply" || action == "update.check" || action == "settings.save") return 3;
             return 0;
@@ -71,6 +72,18 @@ namespace CMP90HXToolbox
             if (g == 1)
             {
                 if (System.Threading.Interlocked.CompareExchange(ref _lockPcie, 1, 0) != 0) return false;
+                try {
+                    var systemWrite = new System.Threading.Semaphore(1,1,@"Global\HXStudio.SystemWrite.v71");
+                    if (!systemWrite.WaitOne(0)) {
+                        systemWrite.Dispose();
+                        System.Threading.Interlocked.Exchange(ref _lockPcie,0);
+                        return false;
+                    }
+                    _systemWrite=systemWrite;
+                } catch {
+                    System.Threading.Interlocked.Exchange(ref _lockPcie,0);
+                    throw;
+                }
                 _lockPcieToken = id; _lockPcieOwner = action; _lockPcieAt = DateTime.UtcNow; return true;
             }
             if (g == 2)
@@ -111,7 +124,10 @@ namespace CMP90HXToolbox
             int g = GroupOf(action);
             if (g == 1)
             {
-                if (!string.Equals(_lockPcieToken, id, StringComparison.Ordinal)) return;
+                if (_lockPcieOwner!=action || !string.Equals(_lockPcieToken, id, StringComparison.Ordinal)) return;
+                var systemWrite=_systemWrite;
+                _systemWrite=null;
+                if(systemWrite!=null) {systemWrite.Release();systemWrite.Dispose();}
                 _lockPcieToken = ""; _lockPcieOwner = "";
                 System.Threading.Interlocked.Exchange(ref _lockPcie, 0);
             }
@@ -162,6 +178,12 @@ namespace CMP90HXToolbox
             _theme = AppSettings.Theme == "dark" ? "dark" : "light";
             StateChanged += delegate { NotifyActivity(); };
             Loaded += OnWindowLoaded;
+            Closing += (sender,evt) => {
+                if(System.Threading.Volatile.Read(ref _lockPcie)!=0) {
+                    evt.Cancel=true;
+                    LogInfo("正在执行系统操作，请等待结果后退出。");
+                }
+            };
             Closed += OnWindowClosed;
         }
 
@@ -532,6 +554,10 @@ namespace CMP90HXToolbox
                 object raw;
                 var payload=command.TryGetValue("payload",out raw)?raw as Dictionary<string,object>:null;
 
+                if((action=="update.apply" && System.Threading.Volatile.Read(ref _lockPcie)!=0) ||
+                   (GroupOf(action)==1 && _lockUpdateOwner=="update.apply")) {
+                    ReplyFail(id,action,"BUSY","请等待系统操作或软件更新完成。");return;
+                }
                 if (StudioInfo.Preview && !PreviewAction(action)) {
                     ReplyFail(id,action,"FEATURE_DISABLED","预览版只提供界面与监控，不执行系统写入或启动外部工具。");
                     return;
@@ -936,6 +962,31 @@ namespace CMP90HXToolbox
                     }));
                     return;
                 }
+                else if (action == "unlock.install40" || action == "unlock.remove40")
+                {
+                    bool remove=action=="unlock.remove40";
+                    string key=Field(payload,"deviceKey");
+                    if (!TryEnterGroup(action,id)) { ReplyFail(id,action,"BUSY",BusyMessage(action));return; }
+                    if(!StudioInfo.FirmwareAvailable("40HX") || Field(payload,"cardType")!="40HX" ||
+                       Field(payload,"intent")!=(remove?"remove-owned":"next-boot") ||
+                       (!remove && !System.Text.RegularExpressions.Regex.IsMatch(key??"","^[A-F0-9]{64}$"))) {
+                        ReplyFail(id,action,"VALIDATION_FAILED","请重新检查 40HX 固件与操作。");return;
+                    }
+                    string rid=id;
+                    Task.Run(delegate {
+                        try {
+                            LogInfo(remove?"正在撤销本工具的 40HX 单次引导…":"正在核对 CMP 40HX 和单次启动环境…");
+                            string message=FortyWindows.Change(remove,key);
+                            LogInfo(message);
+                            NativeCore.InvalidateBootRecord();
+                            ReplyDataJson(rid,action,StudioInfo.Json(new {message=message}));
+                        } catch(Exception ex) {
+                            LogCrash("40HX 单次引导未完成",ex);
+                            ReplyFail(rid,action,"VALIDATION_FAILED",ex.Message);
+                        }
+                    });
+                    return;
+                }
                 else if (action == "unlock.install")
                 {
                     if(!StudioInfo.FirmwareAvailable("90HX")) {
@@ -974,6 +1025,7 @@ namespace CMP90HXToolbox
                             if (!Devices.OneModel("CMP 90HX")) {
                                 ReplyFail(rid, action, "VALIDATION_FAILED", "未检测到唯一在场的 CMP 90HX，操作已终止"); return;
                             }
+                            FortyWindows.Guard90();
                             ok = useMode2
                                 ? NativeCore.InstallPcieMode2Async(LogPower).Result
                                 : NativeCore.InstallPcieMode1Async(LogPower).Result;
@@ -1009,6 +1061,9 @@ namespace CMP90HXToolbox
                         ReplyFail(id, action, "BUSY", BusyMessage(action));
                         return;
                     }
+                    if(Field(payload,"cardType")!="90HX") {
+                        ReplyFail(id,action,"NOT_SUPPORTED","该恢复入口仅适用于 90HX。");return;
+                    }
                     if(!NativeCore.BcdReadAllowed || !NativeCore.BootRecordKnown) {
                         ReplyFail(id,action,"VALIDATION_FAILED","请先检测并确认本机引导记录。");return;
                     }
@@ -1024,6 +1079,7 @@ namespace CMP90HXToolbox
                             if(!NativeCore.BootRecordKnown || mode==NativeCore.PcieUnlockMode.None) {
                                 ReplyFail(rid,action,"VALIDATION_FAILED","当前没有可核对的引导记录，已停止恢复。");return;
                             }
+                            FortyWindows.Guard90();
                             ok=NativeCore.CleanAllPcieUnlocks(LogPower);
                             NativeCore.InvalidateBootRecord();
                         }
@@ -1196,10 +1252,7 @@ namespace CMP90HXToolbox
                     string rid=id;
                     Task.Run(delegate {
                         try {
-                            var matches=Array.FindAll(Devices.Scan(),d=>d.Model!=null && d.Model.ModelName=="CMP 40HX");
-                            string message=matches.Length==0?"未发现 CMP 40HX":String.Join(" · ",Array.ConvertAll(matches,
-                                d=>"CMP 40HX "+(d.Bus??"总线未知")+(d.Healthy?" 驱动正常":" 驱动异常")));
-                            ReplyDataJson(rid,action,StudioInfo.Json(new {result=message}));
+                            ReplyDataJson(rid,action,StudioInfo.Json(FortyWindows.Inspect()));
                         } catch(Exception ex) { ReplyFail(rid,action,"INTERNAL",ex.Message); }
                     });
                     return;

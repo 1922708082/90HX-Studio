@@ -46,6 +46,7 @@
         theme: 'light',
         safetyCoverOpen: false,
         selectedUnlockCard: '90HX',
+        forty: null, querying40: false, writing40: false,
         selectedUnlockChannel: 'A',
         selectedSpoofSlot: 0,
         selectedSpoofTarget: '',
@@ -288,6 +289,8 @@
                   }
                 } catch (e) { }
                 try {
+                  if(action==='unlock.install40'||action==='unlock.remove40')
+                    resolve({ok:false,error:{code:'TIMEOUT',message:'操作结果未知，请核对状态。'}});
                   showToast('结果未知：' + action + ' 长时间无响应，请关闭软件后重新打开确认实际状态', 'error');
                 } catch (e) { }
               }, 60000);
@@ -953,7 +956,15 @@
         const u = state.unlockState;
         if (!u) return '正在读取设备与引导状态…';
         if (state.preview) return '只读预览版不执行写入。';
-        if (state.selectedUnlockCard === '40HX') return u.export40Version ? '' : '40HX 固件未通过完整性检查，无法导出。';
+        if (state.selectedUnlockCard === '40HX') {
+          if (!u.export40Version) return '40HX 固件未通过完整性检查。';
+          if (state.writing40) return '正在核对引导写入结果，请勿关闭软件。';
+          if (state.querying40) return '正在核对显卡和系统启动环境…';
+          if (!state.forty) return '请先查询设备状态。';
+          if (state.forty.pending || !state.forty.canInstall || !state.forty.deviceKey)
+            return state.forty.reason || '设备或引导环境未通过核对。';
+          return '';
+        }
         if (u.firmware90 !== true) return '90HX 文件未通过完整性检查，安装已暂停。';
         if (!u.has90) return '需要唯一在场且驱动正常的 CMP 90HX。';
         if (u.mode === 'Unknown') return '请先点击「检测状态」核对引导。';
@@ -970,10 +981,29 @@
         cover.querySelector('.safety-cover-label span').textContent = open ? '合上保护盖' : '掀开保护盖';
         const blocked=unavailableReason();
         button.disabled = !open || !!blocked || button.classList.contains('is-loading');
-        button.title = blocked || (state.selectedUnlockCard === '40HX' ? '选择 ZIP 保存位置' : '掀盖并确认后执行');
+        button.title = blocked || '掀盖并确认后执行';
         if (blocked) document.getElementById('unlockActionSummaryText').textContent = blocked;
       }
       function resetLatch() { setLatch(false); }
+
+      function queryForty() {
+        if (state.querying40 || state.writing40) return;
+        const result=document.getElementById('query40Result');
+        state.forty=null;
+        state.querying40=true;
+        result.textContent='正在查询 CMP 40HX…';
+        resetLatch();
+        renderUnlockPage();
+        sendCmd('unlock.query40',{},document.querySelector('#unlockToolRow [data-op=check]')).then(reply=>{
+          state.querying40=false;
+          state.forty=reply.ok?reply.data:null;
+          result.textContent=state.forty?.result || reply.error?.message || '未收到设备信息，请重新查询。';
+          if(state.selectedUnlockCard==='40HX') {
+            resetLatch();
+            renderUnlockPage();
+          }
+        });
+      }
 
       function applyUnlockCardLayout(card) {
         const is40 = card === '40HX';
@@ -982,22 +1012,23 @@
         document.querySelector('#view-unlock .header-actions').hidden = is40;
         document.getElementById('chainNodeUefi').closest('.card').hidden = is40;
         const btn = document.getElementById('btnUnlockInstall');
-        btn.dataset.action = is40 ? 'unlock.export40' : 'modal.confirm';
-        btn.dataset.confirmType = is40 ? '' : 'unlock.install';
+        document.getElementById('guide40').hidden = !is40;
+        btn.dataset.action = 'modal.confirm';
+        btn.dataset.confirmType = is40 ? 'unlock.install40' : 'unlock.install';
         const u=state.unlockState;
         document.getElementById('btnUnlockScan').disabled = !!state.preview;
         document.getElementById('btnUnlockRollback').disabled = state.preview || !u || ['Unknown','None'].includes(u.mode);
         btn.dataset.card = card;
-        document.getElementById('unlockTriggerText').textContent = is40 ? '导出固件' : '执行 ' + card + ' 解锁';
-        document.getElementById('unlockLatchTitle').textContent = is40 ? '40HX · 独立固件' + (u?.export40Version ? ' v' + u.export40Version : '') : card + ' · 引导写入安全锁';
+        document.getElementById('unlockTriggerText').textContent = is40 ? '40HX 一键解锁' : '执行 ' + card + ' 解锁';
+        document.getElementById('unlockLatchTitle').textContent = is40 ? '40HX · 单次解锁' + (u?.export40Version ? ' v' + u.export40Version : '') : card + ' · 引导写入安全锁';
         document.getElementById('unlockActionSummaryText').textContent = is40 ?
-          '掀盖可导出已校验的固件、SHA-256 和许可。不会安装驱动或修改引导。' :
+          (state.forty?.reason || '请先查询状态，掀开保护盖后确认下次启动。') :
           '已选通道 ' + state.selectedUnlockChannel + '。掀开保护盖后确认引导写入。';
         setLatch(state.safetyCoverOpen);
       }
 
       function renderUnlockPage() {
-        renderStateBanner('unlockStateBanner', state.unlockStatus, state.unlockError, 'unlock.scan');
+        renderStateBanner('unlockStateBanner', state.unlockStatus, state.unlockError, state.selectedUnlockCard==='40HX'?'unlock.query40':'unlock.scan');
 
         document.querySelectorAll('#unlockCardTypeBar .seg-btn').forEach(btn => {
           btn.classList.toggle('active', btn.dataset.card === state.selectedUnlockCard);
@@ -1010,9 +1041,19 @@
         const channelsGrid = document.getElementById('unlockChannelsGrid');
         applyUnlockCardLayout(state.selectedUnlockCard);
         if (state.selectedUnlockCard === '40HX') {
-          modeTag.textContent = u?.export40Version && !state.preview ? '已校验 · 仅导出' : '仅检测';
+          const report = state.forty;
+          const busy = state.querying40 || state.writing40;
+          modeTag.textContent = u?.export40Version && !state.preview ? 'EFI v' + u.export40Version + ' · 已校验' : '仅检测';
           modeTag.className = 'tag accent';
-          envFlags.innerHTML = '';
+          document.getElementById('remove40').disabled = busy || state.preview || !report?.canRemove;
+          document.getElementById('export40').disabled = busy || state.preview || !u?.export40Version;
+          document.querySelector('#unlockToolRow [data-op=check]').disabled = busy;
+          const tag = document.getElementById('status40');
+          tag.textContent=state.writing40?'正在处理':state.querying40?'检查中':report?.pending?'已安排下次启动':
+            report?.canInstall?'可安排':report?.knownEntry?'已留存引导项':report?'未就绪':'待检测';
+          tag.className = 'tag ' + (report?.pending?'accent':report?.canInstall?'success':'');
+          envFlags.innerHTML = '<span class="tag">'+(u?.isUefi==null?'引导未知':u.isUefi?'UEFI':'传统引导')+'</span>' +
+            '<span class="tag">'+(u?.secureBoot==null?'安全启动未知':u.secureBoot?'安全启动已开启':'安全启动已关闭')+'</span>';
           return;
         }
         if (!u) return;
@@ -1789,7 +1830,23 @@
         if (resetInput) resetInput.value = resetConfirmDraft;
         if (confirmBtn) confirmBtn.disabled = false;
 
-        if (confirmType === 'unlock.install') {
+        if (confirmType === 'unlock.install40' || confirmType === 'unlock.remove40') {
+          const remove = confirmType === 'unlock.remove40';
+          const report = state.forty;
+          if (state.selectedUnlockCard!=='40HX' || state.preview || !report || state.writing40 || state.querying40) return;
+          if (remove ? !report.canRemove : (!state.safetyCoverOpen || unavailableReason())) return;
+          titleEl.textContent = remove ? '撤销并清理 40HX 单次引导' : '确认 40HX 单次解锁';
+          chgEl.textContent = remove ? '仅移除本工具安排的 40HX 启动项和摘要匹配的固件。' :
+            report.result + '。将 EFI v' + state.unlockState.export40Version + ' 写入系统分区，安排下次启动执行一次。';
+          impEl.textContent = remove ? '不删除其他工具的文件或启动项。' :
+            '未通过实卡验证，可能黑屏、驱动报错或无法启动。请先备份并准备系统恢复介质，确认已开启 Above 4G Decoding。';
+          revEl.textContent = remove ? '如需再次使用，请重新查询状态。' :
+            '保留原默认启动顺序。关机前可撤销，显卡设置快照不能恢复引导。';
+          rebEl.textContent = remove ? '本次清理不会自动重启。' :
+            '请完全关机再开机，本程序不会自动重启。仅安排一次，不保证算力或链路速度。';
+          state.pendingConfirm = {action:confirmType,payload:{cardType:'40HX',intent:remove?'remove-owned':'next-boot',
+              deviceKey:remove?'':report.deviceKey},triggerBtn:triggerEl};
+        } else if (confirmType === 'unlock.install') {
           if (unavailableReason()) return showToast(unavailableReason(),'warn');
           if (!state.safetyCoverOpen) {
             showToast('请先点击掀开红黑斜纹机械安全保护盖！', 'warn');
@@ -1804,6 +1861,7 @@
           rebEl.textContent = '是（引导层修改需重启系统后在 UEFI 阶段生效）。';
           state.pendingConfirm = { action: 'unlock.install', payload: payload, triggerBtn: triggerEl };
         } else if (confirmType === 'unlock.rollback') {
+          if (state.selectedUnlockCard!=='90HX') return;
           const payload = { cardType: state.selectedUnlockCard };
           titleEl.textContent = '确认恢复官方引导';
           chgEl.textContent = '移除卡型 [' + payload.cardType + '] 的自定义 EFI 引导载荷，恢复 Windows 原始 bootmgfw.efi 引导链。';
@@ -2160,27 +2218,23 @@
             setLatch(!state.safetyCoverOpen);
             break;
           case 'unlock.export40':
-            if (state.selectedUnlockCard !== '40HX' || !state.safetyCoverOpen || unavailableReason()) break;
+            if (state.selectedUnlockCard!=='40HX' || state.preview || state.writing40 || !state.unlockState?.export40Version) break;
             resetLatch();
             sendCmd('unlock.export40', {}, target);
             break;
-          case 'unlock.query40': {
-            const result = document.getElementById('query40Result');
-            result.textContent = '正在查询 40HX…';
-            resetLatch();
-            sendCmd('unlock.query40', {}, target).then(reply => {
-              const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
-              result.textContent = reply.ok && reply.data?.result
-                ? time + ' · ' + reply.data.result
-                : reply.error?.message || '未收到设备信息，请重新查询。';
-            });
+          case 'unlock.query40':
+            if(state.selectedUnlockCard==='40HX') {
+              state.unlockError=null;
+              state.unlockStatus='ready';
+              queryForty();
+            }
             break;
-          }
           case 'unlock.selectCard': {
             const card = target.dataset.card;
             if (!['90HX', '40HX'].includes(card)) break;
             resetLatch();
             state.selectedUnlockCard = card;
+            if(card==='40HX') queryForty();
             state.unlockError = null;
             state.unlockStatus = state.unlockState ? 'ready' : 'loading';
             renderUnlockPage();
@@ -2208,6 +2262,22 @@
               if (pc.action === 'factory.reset' && pc.payload.confirmText !== 'RESET') {
                 showToast('请手动输入大写 RESET 后再确认', 'error');
                 return;
+              }
+              if(pc.action==='unlock.install40' || pc.action==='unlock.remove40') {
+                const valid=state.selectedUnlockCard==='40HX' && !state.preview && !state.querying40 && !state.writing40 &&
+                  (pc.action==='unlock.install40' ? state.safetyCoverOpen && !unavailableReason() &&
+                   pc.payload.deviceKey===state.forty?.deviceKey : state.forty?.canRemove);
+                closeDangerModal('execute');
+                if(!valid) return showToast('状态已变化，请重新检测','warn');
+                state.writing40=true;
+                state.forty=null;
+                renderUnlockPage();
+                sendCmd(pc.action,pc.payload,pc.triggerBtn).then(reply=>{
+                  state.writing40=false;
+                  if(reply.ok) { state.unlockError=null; state.unlockStatus='ready'; }
+                  queryForty();
+                });
+                break;
               }
               closeDangerModal('execute');
               sendCmd(pc.action, pc.payload, pc.triggerBtn);

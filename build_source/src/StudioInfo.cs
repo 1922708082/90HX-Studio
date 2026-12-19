@@ -42,18 +42,18 @@ namespace CMP90HXToolbox
         });
         public static bool FirmwareAvailable(string card)
         {
-            return card=="90HX" && verified90.Value;
+            return card=="40HX" ? export40.Value!=null : card=="90HX" && verified90.Value;
         }
 
-        // 40HX 只供导出，不参与 90HX 引导安装。
+        // 40HX 仅允许这一份固定的独立 EFI。安装与可选导出共用同一资源。
         private static readonly Lazy<FirmwareEntry> export40 = new Lazy<FirmwareEntry>(delegate {
             if (Preview) return null;
             try {
                 var assembly=typeof(StudioInfo).Assembly;
                 using(var reader=new StreamReader(assembly.GetManifestResourceStream("firmware.json"))) {
                     var entries=new JavaScriptSerializer().Deserialize<FirmwareEntry[]>(reader.ReadToEnd());
-                    var item=Array.Find(entries,e=>e.card=="40HX" && e.usage=="export" && e.file=="cmp40hx/40HXUNLK.EFI");
-                    if (item==null || String.IsNullOrEmpty(item.version)) return null;
+                    var item=Array.Find(entries,e=>e.card=="40HX" && e.usage=="boot-once" && e.file=="cmp40hx/40HXUNLK.EFI");
+                    if (item==null || item.version!="2.5.1" || item.sha256!=FortyBoot.Digest) return null;
                     using (var source=assembly.GetManifestResourceStream(item.file))
                     using (var license=assembly.GetManifestResourceStream("cmp40hx/LICENSE.txt"))
                     using (var sha=System.Security.Cryptography.SHA256.Create()) {
@@ -65,6 +65,17 @@ namespace CMP90HXToolbox
             } catch (Exception e) { Trace.WriteLine(e.Message); return null; }
         });
         internal static string Export40Version { get { return export40.Value==null ? null : export40.Value.version; } }
+        internal static byte[] Firmware40()
+        {
+            if(!FirmwareAvailable("40HX")) throw new InvalidDataException("40HX 固件未通过校验。");
+            using(var input=typeof(StudioInfo).Assembly.GetManifestResourceStream(export40.Value.file))
+            using(var output=new MemoryStream()) {
+                input.CopyTo(output);
+                byte[] bytes=output.ToArray();
+                if(!FortyBoot.ValidImage(bytes)) throw new InvalidDataException("40HX 固件校验失败。");
+                return bytes;
+            }
+        }
         internal static byte[] Create40Archive()
         {
             var item=export40.Value;
@@ -86,7 +97,7 @@ namespace CMP90HXToolbox
                 return output.ToArray();
             }
         }
-        public const string Upstream40="https://github.com/Cyridd/cmpunlocker/releases/tag/v2.2.2";
+        public const string Upstream40="https://github.com/1922708082/90HX-Studio/blob/v7.1.0/docs/40hx.md";
         public const string Github = "https://github.com/1922708082/90HX-Studio";
         public const string Gitee = "https://gitee.com/muya0/90HX-Studio";
         public const string Gitcode = "https://gitcode.com/m0_60328862/90HX-Studio";

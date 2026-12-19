@@ -87,6 +87,20 @@ namespace CMP90HXToolbox
                 return bus!=null && memory.TryGetValue(bus,out value) ? (value/1024).ToString("0.##",CultureInfo.InvariantCulture)+" GiB" : null;
             }
         }
+        [DllImport(Dll)] private static extern int nvmlDeviceGetVbiosVersion(IntPtr h,StringBuilder text,uint length);
+        internal static string Vbios(Device device)
+        {
+            if(device==null || device.Bus==null || String.IsNullOrEmpty(device.Uuid)) return null;
+            lock(gate) {
+                try {
+                    IntPtr h=Handle(device.Bus);
+                    var uuid=new StringBuilder(96);
+                    var text=new StringBuilder(96);
+                    if(h==IntPtr.Zero || nvmlDeviceGetUUID(h,uuid,96)!=0 || uuid.ToString()!=device.Uuid) return null;
+                    return nvmlDeviceGetVbiosVersion(h,text,96)==0 ? text.ToString().Trim().ToUpperInvariant() : null;
+                } catch(Exception e) { Trace.WriteLine(e.GetType().Name);return null; }
+            }
+        }
         internal static string Identify(string bus)
         {
             if(bus==null) return "";

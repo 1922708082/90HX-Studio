@@ -49,3 +49,14 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
 .thermals span { display:flex;align-items:center;justify-content:space-between;gap:4px;border:1px solid var(--border-soft);padding:12px;border-radius:11px }
 .thermals strong { color:var(--text-main);font-variant-numeric:tabular-nums }
 @media(max-width:920px){.thermals {grid-template-columns:1fr 1fr}}
+
+#unlockToolRow { flex-wrap:wrap }
+#unlockToolRow > div { flex-wrap:wrap }
+#query40Result { line-height:1.6; flex:1 1 290px; overflow-wrap:anywhere; user-select:text }
+#steps40 { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:22px }
+#steps40 > div + div { border-left:1px solid var(--border-soft);padding-left:20px }
+#steps40 strong { display:block;color:var(--accent);font-size:13px;margin:2px 0 7px }
+#steps40 span, #note40 { font-size:12.5px;color:var(--text-sub);line-height:1.7 }
+#note40 { margin:14px 0 0; padding-top:10px; border-top:1px solid var(--border-soft) }
+#unlockLatchBox .latch-desc { flex:1 1 350px }
+#unlockActionSummaryText { font-size:12.5px; line-height:1.6; overflow-wrap:anywhere }

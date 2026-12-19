@@ -10,11 +10,12 @@ NVIDIA CMP 全系矿卡（30HX / 40HX / 50HX / 70HX / 90HX / 170HX）的一体�
 
 ---
 
-## v7.0.0 正式版
+## v7.1.0 正式版
 
-[下载 Windows x64 版](https://github.com/1922708082/90HX-Studio/releases/download/v7.0.0/HX-Toolbox-v7.0.0.exe) · [发布说明与 SHA-256](https://github.com/1922708082/90HX-Studio/releases/tag/v7.0.0)
+[下载 Windows x64 版](https://github.com/1922708082/90HX-Studio/releases/download/v7.1.0/HX-Toolbox-v7.1.0.exe) · [发布说明与 SHA-256](https://github.com/1922708082/90HX-Studio/releases/tag/v7.1.0)
 
-- 40HX 支持设备查询和独立固件导出。内置 [Cyridd/cmpunlocker v2.2.2](https://github.com/Cyridd/cmpunlocker/releases/tag/v2.2.2) 的 40HXUNLK.EFI 和 [MIT 许可](build_source/assets/cmp40hx/LICENSE.txt)。导出的 ZIP 含校验文件和说明，不执行安装、卸载或引导修改。
+- 40HX 新增「一键解锁」和「撤销与清理」。使用 CMP40HX-Unlock Windows v2.5.1 包内的独立 EFI，只安排下一次启动，默认启动顺序保持不变。另可导出固件及 [MIT 许可](build_source/assets/cmp40hx/LICENSE.txt)。
+- **40HX 功能尚未实卡验证。** 引导失败可能导致黑屏，使用前请先读 [操作条件和恢复说明](docs/40hx.md)。安全启动开启、系统盘加密或状态无法确认时不执行。
 - 90HX 沿用旧版三份已核对摘要的固件。未在真实 CMP 显卡上验证引导写入或回滚。应用内快照无法恢复 EFI 引导，请先备份。
 - 设备识别改为枚举在场设备，按 PCI 硬件标识匹配 CMP。按所选显卡读取 NVML 数据，区分缺数、过期和真实零值。
 - 拖动窗口和切换页面时暂停不必要的动画。两个型号共用开盖交互，切换型号会重新上锁。50HX 只参与设备识别。
@@ -95,7 +96,7 @@ NVIDIA CMP 全系矿卡（30HX / 40HX / 50HX / 70HX / 90HX / 170HX）的一体�
 | 型号 | 设备识别 | 固件解锁界面 |
 |---|---|---|
 | 90HX | 保留 | 保护盖与确认弹窗 |
-| 40HX | 保留 | 设备查询、上游说明、开盖导出已校验固件 |
+| 40HX | 保留 | 设备预检、单次引导解锁、撤销与清理、导出固件 |
 | 30HX、50HX、70HX、170HX | 保留 | 无 |
 
 设备识别规则不代表已经在所有实卡上完成验证。预览版不执行固件和驱动写入。
@@ -105,7 +106,7 @@ NVIDIA CMP 全系矿卡（30HX / 40HX / 50HX / 70HX / 90HX / 170HX）的一体�
 ## 功能一览
 
 - **硬件总览**：CPU / 主板 / BIOS / UEFI / Secure Boot / HAGS / 内存 / 显卡 / 显示器 / 硬盘 / 音频 / 网络 / 运行时间，实时传感器 + 3D 显卡拆解视图
-- **固件解锁**：90HX 提供状态检测和引导操作。40HX 仅查询与导出
+- **固件解锁**：90HX 提供状态检测和引导操作。40HX 支持单次引导和独立撤销
 - **显卡伪装**：按架构过滤的目标型号列表（跨架构型号不会出现），改 `DriverDesc` 与适配项，支持恢复原名
 - **游戏覆盖**：NVIDIA App 覆盖解锁、双缓存清理（含 `CefCache`）、弹性正则匹配
 - **双卡调度**：扫描图形首选项、绑定 / 解绑程序到独显、HAGS 状态检测

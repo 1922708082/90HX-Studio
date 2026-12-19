@@ -2,5 +2,5 @@
   {"card":"90HX","file":"mode1/NVPermissiveCompat.efi","sha256":"42F8AB966A43C8E4060AA9406F40D0FC9B48C8AE00920B2CF3B5C22CC76B0267","reference":"a27b875/files/hashes.txt"},
   {"card":"90HX","file":"mode2/Shell.efi","sha256":"4EA080DDD576117CD04F5C02D16712EA5D9249C0752214D8E4055E460D7B11E0","reference":"a27b875/files/legacy_v1_shell/Shell.efi"},
   {"card":"90HX","file":"mode2/NVPermissiveEFI.efi","sha256":"1D076198F8D81A173514EA31785E81949E6ED44B3B810F25B8311557DC11F75B","reference":"a27b875/files/legacy_v1_shell/NVPermissiveEFI.efi"},
-  {"card":"40HX","file":"cmp40hx/40HXUNLK.EFI","sha256":"6E8A1E33ADEDEE054DDE52B99B07CEACB38541541BBAB57E9A6D935F60D1FB56","reference":"Cyridd/cmpunlocker@9aa9ea5f6ed777f40fb294633c5879355c213278","version":"2.2.2","usage":"export"}
+  {"card":"40HX","file":"cmp40hx/40HXUNLK.EFI","sha256":"6971F41079FCB76D48E0C48261BB4240D07F789F9165B116505215916CDFA16B","reference":"PZH1gdmu/CMP40HX-Unlock / Windows v2.5.1 / files/40HXUNLK.EFI","version":"2.5.1","usage":"boot-once"}
 ]

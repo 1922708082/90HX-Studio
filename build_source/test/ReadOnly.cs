@@ -22,12 +22,17 @@ class ReadOnly
         product=Assembly.LoadFrom(Path.GetFullPath(args[0]));
         bool preview=Array.IndexOf(args,"--preview")>=0;
         Check(!Array.Exists(product.GetManifestResourceNames(),s=>s=="assets.zip"),"unverified resource embedded");
-        foreach(string card in new[]{"40HX","50HX"})
-            Check(!(bool)Call("StudioInfo","FirmwareAvailable",card),"firmware pending review");
+        Check(!(bool)Call("StudioInfo","FirmwareAvailable","50HX"),"no 50HX");
+        Check((bool)Call("StudioInfo","FirmwareAvailable","40HX")==!preview,"40HX manifest");
+        foreach(string action in new[]{"unlock.install40","unlock.remove40","unlock.install","unlock.rollback","factory.reset"}) {
+            Check(!(bool)Call("WebShellWindow","PreviewAction",action),"preview write");
+            Check((int)Call("WebShellWindow","GroupOf",action)==1,"write serialization");
+        }
+        Check((bool)Call("WebShellWindow","PreviewAction","unlock.query40"),"preview query");
         Check((bool)Call("StudioInfo","FirmwareAvailable","90HX")==!preview,"90HX manifest");
         foreach(string name in product.GetManifestResourceNames()) {
             string lower=name.ToLowerInvariant();
-            Check(!lower.EndsWith(".sys") && !lower.EndsWith(".exe") && !lower.EndsWith(".bat") && !lower.StartsWith("40hx/"),"external toolkit");
+            Check(!lower.EndsWith(".sys") && !lower.EndsWith(".exe") && !lower.EndsWith(".bat") && !lower.EndsWith(".ps1") && !lower.EndsWith(".cmd") && !lower.EndsWith(".b64") && !lower.StartsWith("40hx/"),"external toolkit");
             if(lower.EndsWith(".efi")) Check(!preview && (name=="cmp40hx/40HXUNLK.EFI" || name=="mode1/NVPermissiveCompat.efi" || name=="mode2/Shell.efi" || name=="mode2/NVPermissiveEFI.efi"),"unexpected EFI");
             if(name.EndsWith(".efi")) Check(!preview && ((byte[])Call("NativeCore","GetPackagedResource",name)).Length>0,"firmware resource");
         }
@@ -38,10 +43,14 @@ class ReadOnly
                 using(var sha=System.Security.Cryptography.SHA256.Create())
                 using(var sums=new StreamReader(zip.GetEntry("SHA256SUMS.txt").Open())) {
                     var hash=BitConverter.ToString(sha.ComputeHash(file)).Replace("-","").ToLowerInvariant();
-                    Check(hash=="6e8a1e33adedee054dde52b99b07ceacb38541541bbab57e9a6d935f60d1fb56" && sums.ReadLine()==hash+"  40HXUNLK.EFI","40HX digest");
+                    Check(hash=="6971f41079fcb76d48e0c48261bb4240d07f789f9165b116505215916cdfa16b" && sums.ReadLine()==hash+"  40HXUNLK.EFI","40HX digest");
                 }
             }
-            Console.WriteLine("40HX export passed");
+            var bytes=(byte[])Call("StudioInfo","Firmware40");
+            Check(bytes.Length==585184 && (bool)Call("FortyBoot","ValidImage",bytes),"pinned EFI");
+            bytes[123]^=8;
+            Check(!(bool)Call("FortyBoot","ValidImage",bytes),"reject tampered EFI");
+            Console.WriteLine("40HX v2.5.1 resource, export and tamper checks passed");
         } else {
             bool denied=false;
             try {Call("StudioInfo","Create40Archive");}catch(TargetInvocationException e){denied=e.InnerException is InvalidDataException;}

@@ -6,7 +6,7 @@
                   <svg class="svg-icon" viewBox="0 0 24 24"><path class="svg-tone" d="M12 3L4 6.5v5.5c0 5 3.4 9.3 8 10.5 4.6-1.2 8-5.5 8-10.5V6.5L12 3z"/><path d="M12 3L4 6.5v5.5c0 5 3.4 9.3 8 10.5 4.6-1.2 8-5.5 8-10.5V6.5L12 3z"/><circle cx="12" cy="11" r="2"/><path d="M12 13v3"/></svg>
                   <span>固件解锁</span>
                 </div>
-                <div class="page-desc">引导通道注入与引导恢复</div>
+                <div class="page-desc">检查设备与启动环境，确认后再写入</div>
               </div>
               <div class="header-actions">
                 <button class="btn btn-secondary" data-action="unlock.scan" id="btnUnlockScan">
@@ -53,7 +53,9 @@
                 <span id="query40Result" role="status">查询本机 40HX 的 PCI 总线和驱动状态。</span>
                 <div>
                   <button class="btn btn-secondary" data-action="unlock.query40" data-card="40HX" data-op="check">查询状态</button>
-                  <button class="btn btn-secondary" data-action="about.open" data-key="firmware40">上游说明 ↗</button>
+                  <button class="btn btn-secondary" data-action="modal.confirm" data-confirm-type="unlock.remove40" id="remove40" disabled>撤销与清理</button>
+                  <button class="btn btn-secondary" data-action="unlock.export40" id="export40" disabled>导出固件</button>
+                  <button class="btn btn-secondary" data-action="about.open" data-key="firmware40">固件说明 ↗</button>
                 </div>
               </div>
             </div>
@@ -92,6 +94,16 @@
                   <div class="node-status" id="chainTextOs">未知</div>
                 </div>
               </div>
+            </div>
+
+            <div class="card" id="guide40" hidden>
+              <div class="card-title"><span>单次引导</span><span class="tag" id="status40">待检测</span></div>
+              <div id="steps40">
+                <div><strong>01　核对设备</strong><span>只接受一张 40HX，核对 PCI 地址和 VBIOS。</span></div>
+                <div><strong>02　安排下次启动</strong><span>写入独立 EFI，保留 Windows 默认启动顺序。</span></div>
+                <div><strong>03　关机再开机</strong><span>检查驱动和算力。再次冷启动前需重新安排。</span></div>
+              </div>
+              <p id="note40">本功能尚未通过实卡验证。仅运行 EFI，不提供 Windows 侧 Gen2 重训。</p>
             </div>
 
             <div class="latch-box" id="unlockLatchBox">

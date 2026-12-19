@@ -20,7 +20,7 @@ node.exe --check "$srcRoot/web/js/app.js"
 if ($LASTEXITCODE -ne 0) { throw "前端语法检查失败" }
 
 Write-Host "==================================================" -ForegroundColor Cyan
-Write-Host "HX家族多功能工具箱 v7.0 绿色免安装版构建流程" -ForegroundColor Cyan
+Write-Host "HX家族多功能工具箱 v7.1 绿色免安装版构建流程" -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan
 
 # 先把 web/ 下的模块化源文件（css/ + pages/ + js/）合并成单文件 index.html，
@@ -147,7 +147,9 @@ $argsList = @(
     "$srcRoot\src\Telemetry.cs",
     "$srcRoot\src\BoardTemperatures.cs",
     "$srcRoot\src\ReleaseFeed.cs",
-    "$srcRoot\src\StudioInfo.cs",
+    "$srcRoot\src\StudioInfo.cs"
+    "$srcRoot\src\FortyBoot.cs"
+    "$srcRoot\src\FortyWindows.cs",
     "$srcRoot\src\GpuHardwareManager.cs",
     "$srcRoot\src\PcieUnlockManager.cs",
     "$srcRoot\src\GpuSpoofManager.cs",
@@ -184,10 +186,13 @@ try {
         try {
             $items=Get-Content -Raw -LiteralPath "$srcRoot/assets/firmware.json" | ConvertFrom-Json
             $expectedNames=@('mode1/NVPermissiveCompat.efi','mode2/Shell.efi','mode2/NVPermissiveEFI.efi')
-            $current40=@($items | Where-Object { $_.card -ceq '40HX' -and $_.file -ceq 'cmp40hx/40HXUNLK.EFI' -and $_.usage -ceq 'export' })
+            $current40=@($items | Where-Object { $_.card -ceq '40HX' -and $_.file -ceq 'cmp40hx/40HXUNLK.EFI' -and $_.usage -ceq 'boot-once' -and $_.version -ceq '2.5.1' })
             if ($items.Count -ne 4 -or $current40.Count -ne 1) { throw '固件清单不完整' }
             $efi40=Join-Path $srcRoot 'assets/cmp40hx/40HXUNLK.EFI'
-            if ((Get-FileHash -LiteralPath $efi40).Hash -ne $current40[0].sha256) {throw '40HX 上游摘要不符'}
+            $license40=Join-Path $srcRoot 'assets/cmp40hx/LICENSE.txt'
+            if ((Get-FileHash -LiteralPath $efi40).Hash -ne $current40[0].sha256 -or
+                $current40[0].sha256 -cne '6971F41079FCB76D48E0C48261BB4240D07F789F9165B116505215916CDFA16B' -or
+                (Get-Content -Raw -LiteralPath $license40) -notmatch 'PZH1gdmu') {throw '40HX 固件摘要或许可不符'}
             $argsList+="/resource:$efi40,cmp40hx/40HXUNLK.EFI"
             $argsList+="/resource:$srcRoot/assets/cmp40hx/LICENSE.txt,cmp40hx/LICENSE.txt"
             foreach ($item in $items) {
@@ -205,7 +210,7 @@ try {
                 $argsList+="/resource:$tmp,$($item.file)"
             }
             if($staged.Count -ne 3) { throw '90HX 固件清单不完整' }
-            Write-Host '[OK] 90HX 三个历史资源已校验。已核对上游 40HX 独立固件及许可资源。'
+            Write-Host '[OK] 90HX 三个历史资源已校验。已核对 40HX v2.5.1 独立固件和许可。'
         } finally { $archive.Dispose() }
     }
     & $csc $argsList

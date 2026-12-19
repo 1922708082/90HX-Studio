@@ -43,7 +43,7 @@ internal class DesktopSmoke
                 await Task.Delay(80);
             }
             if(loadedCore!=1) throw new Exception("WebView2.Core load count "+loadedCore);
-            await WaitFor("document.querySelector('#titlebarVersionBadge')?.textContent.includes('v7.0.0') && document.querySelector('#titlebarVersionBadge').textContent.includes('只读预览')==="+(preview?"true":"false"),"edition handshake");
+            await WaitFor("document.querySelector('#titlebarVersionBadge')?.textContent.includes('v7.1.0') && document.querySelector('#titlebarVersionBadge').textContent.includes('只读预览')==="+(preview?"true":"false"),"edition handshake");
             await WaitFor("document.querySelector('#deviceSelector option')?.innerText!=='读取设备中…' && document.querySelector('#heroGpuDisplayName').textContent!=='未知显卡设备'","actual device snapshot",15000);
             await WaitFor("document.querySelector('#gpu3dCard').style.transform.length>0","GPU animation started");
             Console.WriteLine("Temperature "+await Js("document.querySelector('#textGpuTemp').textContent"));
@@ -66,7 +66,7 @@ internal class DesktopSmoke
             await Js("document.querySelector('nav [data-page=unlock]').click();document.querySelector('[data-card=\"40HX\"]').click()");
             await WaitFor("document.querySelector('#btnUnlockInstall').disabled && document.querySelector('#unlockToolRow').offsetHeight>0 && !document.querySelector('[data-card=\"50HX\"]')","40HX controls");
             await Js("document.querySelector('#unlockToolRow [data-op=check]').click()");
-            await WaitFor("document.querySelector('#query40Result').textContent.includes('CMP 40HX') && document.querySelector('#btnUnlockInstall').disabled","40HX read-only query");
+            await WaitFor("document.querySelector('#query40Result').textContent.includes('CMP 40HX') && !document.querySelector('#unlockToolRow [data-op=check]').disabled && !document.querySelector('#query40Result').textContent.includes('正在查询') && document.querySelector('#btnUnlockInstall').disabled","40HX read-only query");
             await Js("document.querySelector('#safetyCover').click();document.querySelector('nav [data-page=update]').click()");
             await WaitFor("document.querySelector('#btnUnlockInstall').disabled && document.querySelector('#cfgUpdateSource').options.length===4 && document.querySelector('#btnUpdateApply').disabled","cover relocked and update gated");
             if(!preview) {
