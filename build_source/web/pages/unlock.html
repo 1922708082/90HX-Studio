@@ -112,13 +112,22 @@
               <p id="note40">下方开盖安排单次启动。完全关机再开机，登录后若仍低于 Gen3，请点「请求 Gen3」再做诊断。实际速率和通道数取决于主板、插槽与驱动，尚未实卡验证。</p>
             </div>
 
+            <dialog id="preflight40" aria-labelledby="preflightTitle40" aria-describedby="reason40 advice40">
+              <h3 id="preflightTitle40">40HX · 暂时无法解锁</h3>
+              <p id="reason40"></p>
+              <p id="advice40"></p>
+              <div>
+                <button class="btn btn-secondary" data-action="forty.close" autofocus>关闭</button>
+                <button class="btn btn-primary" data-action="forty.retry">重新检测</button>
+              </div>
+            </dialog>
             <div class="latch-box" id="unlockLatchBox">
               <div class="latch-desc">
                 <h3>
                   <svg class="svg-icon" viewBox="0 0 24 24"><path class="svg-tone" d="M12 3.5L2.5 20h19L12 3.5z"/><path d="M12 3.5L2.5 20h19L12 3.5z"/><path d="M12 10v4.5M12 17.5h.01"/></svg>
                   <span id="unlockLatchTitle">引导写入安全锁</span>
                 </h3>
-                <p id="unlockActionSummaryText">正在核对固件与设备…</p>
+                <p id="unlockActionSummaryText" role="status">正在核对固件与设备…</p>
               </div>
 
               <div class="safety-cover-container">

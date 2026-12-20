@@ -180,3 +180,11 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
 @media(prefers-reduced-motion:no-preference) {
   body:not(.perf-low) #releaseDialog[open] { animation:pcsReveal .22s var(--ease-std) }
 }
+
+#btnUnlockInstall.check-only { background:var(--accent); border-color:var(--accent); color:white; animation:none; box-shadow:none!important }
+#preflight40 { margin:auto; width:min(430px,88vw); padding:24px; border:1px solid var(--divider-line); border-radius:16px; background:var(--card-bg-solid); color:var(--text-main); box-shadow:0 24px 80px #0005 }
+#preflight40::backdrop { background:#060a166b }
+#preflight40 h3 { font-size:17px; margin:0 0 16px }
+#preflight40 p { font-size:14px; line-height:1.65; margin:8px 0; overflow-wrap:anywhere; user-select:text }
+#preflight40 #advice40 { color:var(--text-sub); font-size:13px }
+#preflight40 div { display:flex; justify-content:flex-end; gap:10px; margin-top:20px }

@@ -161,8 +161,9 @@ namespace CMP90HXToolbox
             card=candidates.Length==1 ? candidates[0] : null;
             if(candidates.Length==0) return "未发现 CMP 40HX";
             if(card==null) return "发现多张 CMP 40HX，无法唯一定位目标。";
-            if(!card.Supported || card.Virtual || String.IsNullOrEmpty(card.Bus) || String.IsNullOrEmpty(card.Uuid))
-                return "CMP 40HX 驱动或 PCI 身份无法核对。";
+            if(!card.Supported || card.Virtual) return "无法确认 CMP 40HX 驱动状态，请检查设备管理器中的显示适配器。";
+            if(String.IsNullOrEmpty(card.Bus)) return "无法核对 CMP 40HX 的 PCI 总线地址，请检查设备连接。";
+            if(String.IsNullOrEmpty(card.Uuid)) return "无法通过 NVML 读取 CMP 40HX 的 UUID，请检查 NVIDIA 驱动。";
             if(list.Any(x=>x.Model!=null && x.Model.ModelName=="CMP 90HX"))
                 return "40HX 和 90HX 同时在场，固件无法保证只作用于 40HX。";
             return "";

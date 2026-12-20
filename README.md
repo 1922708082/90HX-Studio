@@ -10,9 +10,12 @@ NVIDIA CMP 全系矿卡（30HX / 40HX / 50HX / 70HX / 90HX / 170HX）的一体�
 
 ---
 
-## v7.2.0 正式版
+## v7.2.1 正式版
 
-[下载 Windows x64 版](https://github.com/1922708082/90HX-Studio/releases/download/v7.2.0/HX-Toolbox-v7.2.0.exe) · [发布说明与 SHA-256](https://github.com/1922708082/90HX-Studio/releases/tag/v7.2.0)
+[下载 Windows x64 版](https://github.com/1922708082/90HX-Studio/releases/download/v7.2.1/HX-Toolbox-v7.2.1.exe) · [发布说明与 SHA-256](https://github.com/1922708082/90HX-Studio/releases/tag/v7.2.1)
+
+- 修复 40HX 检测完成后自动合盖、开盖后按钮持续置灰的问题。点击「检查解锁条件」可复查原因，条件满足后仍需明确确认。
+- [v7.2.0 原版](https://github.com/1922708082/90HX-Studio/releases/tag/v7.2.0) 保留下载，推荐使用 v7.2.1。
 
 - 已使用 v2.5.1 单次引导的用户，请先在「固件解锁 → 40HX」撤销并清理旧安排，再启用新版。升级工具箱本身不会修改引导。
 

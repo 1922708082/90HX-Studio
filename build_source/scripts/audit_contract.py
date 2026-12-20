@@ -74,7 +74,7 @@ emitted -= set(re.findall(r'\\"kind\\":\\"prg\\".{0,160}?\\"action\\":\\"([A-Za-
 # 前端只在前端内部消化的动作（不发给宿主）
 local_only = {
     'nav.switch', 'modal.confirm', 'modal.close', 'modal.execute', 'ui.toggleTheme',
-    'ui.togglePerfLow', 'ui.toggleSafetyCover', 'unlock.selectCard', 'unlock.selectChannel',
+    'ui.togglePerfLow', 'ui.toggleSafetyCover', 'forty.close', 'forty.retry', 'unlock.selectCard', 'unlock.selectChannel',
     'snapshot.filterKind', 'logs.filterLevel', 'logs.loadMore', 'logs.scrollToBottom',
     'power.setPreset', 'dlss.preflight',
     'about.copy', 'banner.dismiss',   # 纯前端：关错误横幅，不发给宿主

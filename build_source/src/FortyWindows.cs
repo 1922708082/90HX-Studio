@@ -133,8 +133,11 @@ namespace CMP90HXToolbox
         static void CheckEncryption()
         {
             string system=Path.GetPathRoot(Environment.SystemDirectory).TrimEnd('\\');
-            using(var q=new ManagementObjectSearcher(@"root\CIMV2\Security\MicrosoftVolumeEncryption",
-                "SELECT * FROM Win32_EncryptableVolume WHERE DriveLetter='"+system+"'")) {
+            var scope=new ManagementScope(@"\\.\root\CIMV2\Security\MicrosoftVolumeEncryption",
+                new ConnectionOptions { Authentication=AuthenticationLevel.PacketPrivacy,
+                    Impersonation=ImpersonationLevel.Impersonate,Timeout=TimeSpan.FromSeconds(6) });
+            using(var q=new ManagementObjectSearcher(scope,
+                new ObjectQuery("SELECT * FROM Win32_EncryptableVolume WHERE DriveLetter='"+system+"'"))) {
                 q.Options.Timeout=TimeSpan.FromSeconds(6);
                 using(var rows=q.Get()) {
                     Check(rows.Count==1,"无法确认系统盘加密状态。");
@@ -170,7 +173,8 @@ namespace CMP90HXToolbox
                       "检测到其他显卡引导项，请先用原工具恢复。");
             }
             try { CheckEncryption(); }
-            catch(ManagementException) { throw new IOException("系统未提供可核对的 BitLocker 状态，已停止。"); }
+            catch(UnauthorizedAccessException) { throw new IOException("无法读取 BitLocker 状态，请用管理员身份打开正式版。"); }
+            catch(ManagementException e) { throw new IOException("无法核对 BitLocker 状态，请检查系统 WMI 服务（"+e.ErrorCode+"）。"); }
         }
         static string InspectDevice(Report r)
         {
