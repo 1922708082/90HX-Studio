@@ -113,8 +113,27 @@ namespace CMP90HXToolbox
         {
             return Json(new {kind="evt",action=action,payload=payload});
         }
-        public static void Open(string key)
+        // 统一维护网盘与提取码。页面只回传固定键，不能指定任意 URL。
+        private sealed class DownloadSource {
+            public string key {get;private set;}
+            public string name {get;private set;}
+            public string code {get;private set;}
+            internal readonly string Url;
+            internal DownloadSource(string id,string label,string password,string url) {
+                key="pcs2."+id; name=label; code=password; Url=url;
+            }
+        }
+        private static readonly DownloadSource[] pcs2={
+            new DownloadSource("123pan","123云盘","fTk5","https://1829975176.share.123pan.cn/123pan/8Qgtjv-3mlm?pwd=fTk5#"),
+            new DownloadSource("quark","夸克网盘","cwBx","https://pan.quark.cn/s/6f512d5df669?pwd=cwBx"),
+            new DownloadSource("baidu","百度网盘","5mzw","https://pan.baidu.com/s/1BPibQyKLdO_S4_NAYMoDjw?pwd=5mzw"),
+            new DownloadSource("lanzou","蓝奏云","3bsc","https://wwapj.lanzouc.com/b00l3crvja")
+        };
+        internal static object Pcs2Sources {get {return pcs2;}}
+        internal static string Link(string key)
         {
+            var source=Array.Find(pcs2,item=>item.key==key);
+            if(source!=null) return source.Url;
             string url;
             switch (key) {
                 case "firmware40": url=Upstream40; break;
@@ -126,7 +145,11 @@ namespace CMP90HXToolbox
                 case "group5": url="https://qm.qq.com/q/tL02FJMGkg"; break;
                 default: throw new ArgumentException("未知链接");
             }
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute=true });
+            return url;
+        }
+        public static void Open(string key)
+        {
+            Process.Start(new ProcessStartInfo(Link(key)) { UseShellExecute=true });
         }
         private static string Image(Stream stream)
         {

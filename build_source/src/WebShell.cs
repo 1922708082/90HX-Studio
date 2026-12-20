@@ -43,6 +43,7 @@ namespace CMP90HXToolbox
         private static System.Threading.Semaphore _systemWrite;
         private static int _lockPcie;      // unlock.install / unlock.rollback
         private static int _lockDlss;      // dlss.deploy / dlss.remove / dlss.checkUpdate
+        private static volatile bool _updateRestarting;
         private static int _lockUpdate;    // update.download / update.apply
         private static string _lockPcieToken = "";
         private static string _lockPcieOwner = "";
@@ -554,9 +555,15 @@ namespace CMP90HXToolbox
                 object raw;
                 var payload=command.TryGetValue("payload",out raw)?raw as Dictionary<string,object>:null;
 
-                if((action=="update.apply" && System.Threading.Volatile.Read(ref _lockPcie)!=0) ||
-                   (GroupOf(action)==1 && _lockUpdateOwner=="update.apply")) {
+                if(_updateRestarting ||
+                   (action=="update.apply" && (System.Threading.Volatile.Read(ref _lockPcie)!=0 ||
+                                              System.Threading.Volatile.Read(ref _lockDlss)!=0)) ||
+                   ((GroupOf(action)==1 || GroupOf(action)==2) && _lockUpdateOwner=="update.apply")) {
                     ReplyFail(id,action,"BUSY","请等待系统操作或软件更新完成。");return;
+                }
+                if ((action=="update.download" || action=="update.apply") &&
+                    !ReleaseFeed.Matches(Field(payload,"version"),Field(payload,"sha256"))) {
+                    ReplyFail(id,action,"VALIDATION_FAILED","版本信息已变化，请重新检查更新。");return;
                 }
                 if (StudioInfo.Preview && !PreviewAction(action)) {
                     ReplyFail(id,action,"FEATURE_DISABLED","预览版只提供界面与监控，不执行系统写入或启动外部工具。");
@@ -857,6 +864,7 @@ namespace CMP90HXToolbox
                         try { ReleaseFeed.Check(LogPower); PostToPage(ReleaseFeed.State()); ReplyOk(rid,action); }
                         catch(Exception ex) {
                             PostToPage(ReleaseFeed.State());
+                            LogInfo("检查更新失败："+ex.Message);
                             ReplyFail(rid,action,ex is InvalidDataException || ex is FormatException ||
                                 ex is ArgumentException ? "VALIDATION_FAILED":"NETWORK",ex.Message);
                         }
@@ -871,6 +879,7 @@ namespace CMP90HXToolbox
                         return;
                     }
                     string rid = id;
+                    UpdateInstaller.PrepareDownload();
                     LogInfo("开始下载更新包…");
                     // 安装包动辄上百 MB，下载绝不能占 UI 线程——历史事故里同步执行直接闪退
                     Task.Run(new Action(delegate
@@ -945,6 +954,7 @@ namespace CMP90HXToolbox
                             return;
                         }
 
+                        _updateRestarting=true;
                         ReplyDataJson(rid, action, "{\"restarting\":true,\"version\":" +
                                       HardwareBridge.Quote(r.Version) + "}");
                         // 回执要先让前端把 loading 放掉再退出；

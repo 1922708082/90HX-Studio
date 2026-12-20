@@ -31,6 +31,14 @@ $jsText = Get-Content $jsPath -Raw -Encoding UTF8
 $out = $tpl.Replace('{{CSS}}', ($cssParts -join "`r`n"))
 $out = $out.Replace('{{PAGES}}', ($pageParts -join "`r`n"))
 $out = $out.Replace('{{JS}}', $jsText)
+$pcs2Icon = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot '..\assets\pcs2.png'))
+$out = $out.Replace('{{PCS2_ICON}}', [Convert]::ToBase64String($pcs2Icon))
+
+# 平台站点图标保存在本地，打开关于页时不访问外部网站。
+foreach ($asset in @('github.png','gitee.ico','gitcode.png')) {
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot ("..\assets\" + $asset)))
+    $out = $out.Replace('{{' + $asset + '}}', [Convert]::ToBase64String($bytes))
+}
 
 # 构建戳：便于确认运行时用到的前端是哪一次合并出来的
 $stamp = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')

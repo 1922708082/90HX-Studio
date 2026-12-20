@@ -95,8 +95,6 @@
         logsStatus: 'ready',
         logsError: null,
 
-        updateStatus: 'loading',
-        updateError: null,
         updateState: null,
 
         /* settings.state 原样缓存：事件可能早于用户打开更新页到达，
@@ -289,7 +287,7 @@
                   }
                 } catch (e) { }
                 try {
-                  if(action==='unlock.install40'||action==='unlock.remove40')
+                  if(action==='unlock.install40'||action==='unlock.remove40'||action==='update.apply'||action==='settings.save')
                     resolve({ok:false,error:{code:'TIMEOUT',message:'操作结果未知，请核对状态。'}});
                   showToast('结果未知：' + action + ' 长时间无响应，请关闭软件后重新打开确认实际状态', 'error');
                 } catch (e) { }
@@ -303,7 +301,7 @@
                 triggerBtn.disabled = false;
               }
             } catch (e) { }
-            try { showToast('命令超时未响应：' + action + '，请重试', 'error'); } catch (e) { }
+            if (action !== 'update.check') try { showToast('命令超时未响应：' + action + '，请重试', 'error'); } catch (e) { }
             try { resolve({ ok: false, data: null, error: { code: 'TIMEOUT', message: '命令超时' } }); } catch (e) { }
           }, action === 'update.check' ? 65000 : retrySafe ? 15000 : 600000);
           if (hasHost) {
@@ -353,7 +351,6 @@
             }
             handleCommandResponse(pending.action, msg.payload || {}, pending.resolve);
             if (pending.action.startsWith('unlock.') && pending.action !== 'unlock.query40') { resetLatch(); renderUnlockPage(); }
-            if (pending.action.startsWith('update.')) renderUpdatePage();
           } else {
             handleCommandResponse(msg.action, msg.payload || {}, null);
           }
@@ -361,7 +358,11 @@
       }
 
       function handleCommandResponse(action, resPayload, resolve) {
-        // 命令有结果就撤掉顶部忙碌条，避免它一直挂在上面
+        // 后台检查的回执不应清掉前台任务的进度。
+        if (action?.startsWith('update.')) {
+          if (resolve) resolve(resPayload);
+          return;
+        }
         try {
           const bar0 = document.getElementById('globalBusyBar');
           if (bar0) bar0.classList.remove('active');
@@ -414,7 +415,6 @@
           else if (action.startsWith('dual.')) { state.dualStatus = 'error'; state.dualError = err; renderDualPage(); }
           else if (action.startsWith('snapshot.') || action.startsWith('factory.')) { state.maintenanceStatus = 'error'; state.maintenanceError = err; renderMaintenancePage(); }
           else if (action.startsWith('logs.')) { state.logsStatus = 'error'; state.logsError = err; renderLogsPage(); }
-          else if (action.startsWith('update.')) { state.updateStatus = 'error'; state.updateError = err; renderUpdatePage(); }
         } else if (ok) {
           const data = resPayload.data || {};
           if (action === 'dialog.browse' && data.path && state.lastBrowseTargetId) {
@@ -458,22 +458,7 @@
         const detail = prg.detail ? ' (' + prg.detail + ')' : '';
 
         if (action && action.startsWith('update.')) {
-          const wrap = document.getElementById('updateProgressWrap');
-          const stageEl = document.getElementById('updateProgressStage');
-          const pctEl = document.getElementById('updateProgressPercent');
-          const fillEl = document.getElementById('updateProgressFill');
-          if (wrap) wrap.classList.add('active');
-          if (stageEl) stageEl.textContent = stage + detail;
-          if (fillEl) {
-            if (percent === -1) {
-              fillEl.classList.add('indeterminate');
-              if (pctEl) pctEl.textContent = '进行中';
-            } else {
-              fillEl.classList.remove('indeterminate');
-              fillEl.style.width = Math.max(0, Math.min(100, percent)) + '%';
-              if (pctEl) pctEl.textContent = Math.round(percent) + '%';
-            }
-          }
+          if (flow.phase === 'downloading' && pendingCmds.get(id)?.action === 'update.download') renderDownload(prg);
         } else {
           /* 页面里并不存在 #dlssProgressWrap（10 个页面都没有这个 id），
              原来的写法把所有非 update 的进度都写进了 null——
@@ -621,9 +606,12 @@
             // 版本号由宿主推送，不在页面里写死
             const verEl0 = document.getElementById('titlebarVersionBadge');
             state.preview = payload.preview === true;
+            state.appVersion = payload.version;
+            scheduleUpdate();
+            if (payload.pcs2) renderPcs2(payload.pcs2);
             if (verEl0 && payload.version) verEl0.textContent = 'v' + payload.version + (state.preview ? ' · 只读预览' : '');
             renderUnlockPage();
-            if (state.preview) renderUpdatePage();
+            renderUpdatePage();
             break;
           }
           case 'settings.state':
@@ -634,8 +622,6 @@
             break;
           case 'update.state':
             state.updateState = payload;
-            state.updateStatus = 'ready';
-            state.updateError = null;
             if (payload && payload.currentVersion) {
               const verEl = document.getElementById('titlebarVersionBadge');
               if (verEl) verEl.textContent = 'v' + payload.currentVersion + (state.preview ? ' · 只读预览' : '');
@@ -1664,75 +1650,236 @@
         }
       }
 
-      // 10. UPDATE PAGE RENDERER (STRICT verified GATE + 3-STAGE PIPELINE)
-      function beginDownload(target) {
-        document.getElementById('cancelDownload').hidden = false;
-        sendCmd('update.download', {}, target).finally(() => {
-          document.getElementById('cancelDownload').hidden = true;
-          document.getElementById('updateProgressWrap').classList.remove('active');
-          renderUpdatePage();
-        });
+      // 更新流程共用桌面端的签名清单和已校验包。自动检查永远不会自行下载或退出。
+      const updateEl = id => document.getElementById(id);
+      const releaseDialog = updateEl('releaseDialog');
+      const platforms = { github:'GitHub', gitee:'Gitee', gitcode:'GitCode', auto:'自动选线' };
+      const flow = { phase:'idle', checked:false, scheduled:false, prompted:'', error:'', cancelled:false };
+      function canInstall(u) {
+        return !state.preview && u?.hasUpdate === true && u.signed === true && !!u.latestVersion && !!u.sha256;
       }
-      function renderUpdatePage() {
-        renderStateBanner('updateStateBanner', state.updateStatus, state.updateError, 'update.check');
-
+      function releaseText(raw) {
+        // 发行说明来自网络，只渲染纯文本。完整的摘要在校验详情中展示。
+        return (raw || '').replace(/\r/g, '').split('\n')
+          .filter(s => !/^(##\s+90HX Studio|EXE SHA-256\s|下载 HX-Toolbox-v)/i.test(s.trim()))
+          .map(s => s.replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g,'$1').replace(/\*\*|\x60/g,'')
+            .replace(/^#+\s+/, '').replace(/^[-*]\s+/, '•  '))
+          .join('\n').replace(/\n{3,}/g, '\n\n').trim();
+      }
+      function megabytes(n) { return (n/1048576).toFixed(1) + ' MB'; }
+      function offerWhenIdle(version) {
         const u = state.updateState;
-        const applyBtn = document.getElementById('btnUpdateApply');
-        if (!u) {
-          if (applyBtn) applyBtn.disabled = true;
+        if (!canInstall(u) || version !== u.latestVersion || flow.prompted === version) return;
+        if (flow.phase !== 'idle' || state.safetyCoverOpen || motionPaused || isWindowMinimized || isPageHidden ||
+            document.querySelector('dialog[open], #actionModal.open, .hx-select-menu.is-open, #globalBusyBar.active') ||
+            document.activeElement?.matches('input,textarea,[contenteditable=true]') ||
+            [...pendingCmds.values()].some(x => /^(unlock|factory|dlss|spoof|overlay|dual|snapshot|power)\./.test(x.action))) {
+          setTimeout(() => offerWhenIdle(version), 800);
           return;
         }
-
-        const hasUpBadge = document.getElementById('updateHasUpdateBadge');
-        const curVer = document.getElementById('updateCurrentVerText');
-        const latVer = document.getElementById('updateLatestVerText');
-        const assetTxt = document.getElementById('updateAssetNameText');
-        const shaTxt = document.getElementById('updateSha256Text');
-        const verTxt = document.getElementById('updateVerifiedText');
-        const notesBox = document.getElementById('updateReleaseNotesBox');
-
-        // 3-Stage Verification Pipeline Nodes
-        const nDl = document.getElementById('updateNodeDownload');
-        const nAssetTitle = document.getElementById('updateNodeAssetTitle');
-        const nAssetSub = document.getElementById('updateNodeAssetSub');
-        const arrVer = document.getElementById('updateArrowVerify');
-        const nVer = document.getElementById('updateNodeVerify');
-        const nVerSub = document.getElementById('updateNodeVerifySub');
-
-        const isVerified = u.verified === true && u.signed;
-        const status = !u.checkedAt ? '尚未检查' : u.hasUpdate ? '有新版本' :
-          u.fromMirror ? '镜像未发现新版' : u.latestVersion === u.currentVersion ? '已是最新' : '本机版本较新';
-        document.getElementById('manifestStatus').textContent = u.signed ? '签名有效' : u.checkedAt ? '仅查询版本' : status;
-        document.getElementById('manifestIcon').classList.toggle('active', !!u.signed);
-        document.getElementById('feedInfo').textContent = u.checkedAt ? '检查时间 ' + u.checkedAt + ' · 来源 ' + u.origin +
-          (u.fromMirror ? ' · 主仓库暂不可达，镜像可能有延迟' : '') + (u.source ? ' · 下载线路 ' + u.source : '') : '';
-        const dl = document.getElementById('btnUpdateDownload');
-        dl.disabled = state.preview || !u.hasUpdate || !u.signed || dl.classList.contains('is-loading');
-        if (nDl) nDl.className = 'node-icon ' + (isVerified ? 'active' : '');
-        if (nAssetTitle) nAssetTitle.textContent = u.assetName || '安装包';
-        if (nAssetSub) nAssetSub.textContent = isVerified ? '已下载' : status;
-        if (arrVer) arrVer.classList.toggle('active', !!isVerified);
-        if (nVer) nVer.className = 'node-icon ' + (isVerified ? 'active' : '');
-        if (nVerSub) nVerSub.textContent = isVerified ? '已通过' : '待校验';
-        if (hasUpBadge) {
-          hasUpBadge.className = 'tag ' + (u.hasUpdate ? 'warning' : '');
-          hasUpBadge.textContent = status;
+        flow.prompted = version;
+        renderUpdatePage();
+        releaseDialog.showModal();
+      }
+      function scheduleUpdate() {
+        if (flow.scheduled || !hasHost || state.preview) return;
+        flow.scheduled = true;
+        setTimeout(function start() {
+          if (state.preview || flow.checked) return;
+          if (flow.phase !== 'idle') { setTimeout(start, 800); return; }
+          checkRelease();
+        }, 4500);
+      }
+      async function checkRelease() {
+        if (flow.phase !== 'idle' || releaseDialog.open) return;
+        closeAllHxSelects();
+        flow.checked = true;
+        flow.phase = 'checking';
+        flow.error = '';
+        renderUpdatePage();
+        const result = await sendCmd('update.check', {});
+        flow.phase = 'idle';
+        if (!result.ok) flow.error = result.error?.message || '连接更新源超时，请稍后重试。';
+        renderUpdatePage();
+        if (result.ok && canInstall(state.updateState)) offerWhenIdle(state.updateState.latestVersion);
+      }
+      function renderDownload(prg) {
+        const total = prg.totalBytes || state.updateState?.size || 0;
+        const received = prg.readBytes || 0;
+        const pct = total ? Math.min(100, Math.round(received * 100 / total)) : prg.percent;
+        const progress = updateEl('releaseProgress').querySelector('progress');
+        if (pct >= 0) progress.value = pct;
+        else progress.removeAttribute('value');
+        updateEl('releasePercent').textContent = pct >= 0 ? pct + '%' : '';
+        updateEl('releaseBytes').textContent = megabytes(received) + (total ? ' / ' + megabytes(total) : '');
+        if (received && received === total && !flow.cancelled) updateEl('releaseTitle').textContent = '正在校验安装包';
+      }
+      async function installRelease() {
+        const u = state.updateState;
+        if (flow.phase !== 'idle' || !canInstall(u)) return;
+        const target = { version:u.latestVersion, sha256:u.sha256 };
+        flow.prompted = target.version;
+        flow.cancelled = false;
+        flow.error = '';
+        flow.phase = u.verified ? 'applying' : 'downloading';
+        renderDownload({percent:0});
+        renderUpdatePage();
+        if (!releaseDialog.open) releaseDialog.showModal();
+        try {
+          if (!u.verified) {
+            const result = await sendCmd('update.download', target);
+            if (flow.cancelled || result.error?.code === 'CANCELLED') { releaseDialog.close(); return; }
+            if (!result.ok) throw Error(result.error?.message || '未能下载更新，请切换线路后重试。');
+          }
+          const current = state.updateState;
+          if (!canInstall(current) || !current.verified || current.latestVersion !== target.version || current.sha256 !== target.sha256)
+            throw Error('未收到匹配的安装包校验结果，请重新检查更新。');
+          flow.phase = 'applying';
+          renderUpdatePage();
+          const result = await sendCmd('update.apply', target);
+          if (!result.ok || !result.data?.restarting) throw Error(result.error?.message || '未能启动安装，请重试。');
+          flow.phase = 'restarting';
+        } catch (e) {
+          flow.error = e.message;
+        } finally {
+          if (flow.phase !== 'restarting') flow.phase = 'idle';
+          renderUpdatePage();
         }
-        if (curVer) curVer.textContent = valOrUnknown(u.currentVersion);
-        if (latVer) latVer.textContent = valOrUnknown(u.latestVersion);
-        if (assetTxt) assetTxt.textContent = valOrUnknown(u.assetName);
-        if (shaTxt) shaTxt.textContent = valOrUnknown(u.sha256);
-
-        if (applyBtn) applyBtn.disabled = state.preview || !isVerified || applyBtn.classList.contains('is-loading');
-        if (verTxt) verTxt.textContent = isVerified ? '签名及哈希已通过' : '尚未校验安装包';
-        if (notesBox) {
-          notesBox.textContent = valOrUnknown(u.releaseNotes);
+      }
+      updateEl('btnUpdateApply').addEventListener('click', installRelease);
+      updateEl('releaseGo').addEventListener('click', installRelease);
+      updateEl('releaseLater').addEventListener('click', () => {
+        if (flow.phase === 'idle') releaseDialog.close();
+        else if (flow.phase === 'downloading' && !flow.cancelled) {
+          flow.cancelled = true;
+          renderUpdatePage();
+          sendCmd('update.cancel', {});
         }
+      });
+      releaseDialog.addEventListener('cancel', e => { if (flow.phase !== 'idle') e.preventDefault(); });
+      updateEl('releaseRoute').addEventListener('click', () => {
+        releaseDialog.close();
+        switchPage('update');
+        document.querySelector('#sourceWrap .hx-select-trigger')?.focus();
+      });
+      updateEl('cfgUpdateSource').addEventListener('change', async e => {
+        if (flow.phase !== 'idle') { applySettingsState(); return; }
+        flow.phase = 'saving';
+        renderUpdatePage();
+        const result = await sendCmd('settings.save', {updateSource:e.target.value});
+        if (!result.ok) applySettingsState();
+        flow.phase = 'idle';
+        renderUpdatePage();
+      });
+      function renderUpdatePage() {
+        const u = state.updateState || {};
+        const busy = flow.phase !== 'idle';
+        const checking = flow.phase === 'checking';
+        const downloading = flow.phase === 'downloading';
+        const installing = flow.phase === 'applying' || flow.phase === 'restarting';
+        const ready = canInstall(u);
+        const cur = u.currentVersion || state.appVersion;
+        const latest = u.latestVersion;
+        const route = platforms[state.settingsState?.updateSource || 'auto'];
+        const notes = releaseText(u.releaseNotes);
+        const checkTime = u.checkedAt ? [u.checkedAt, platforms[u.origin], u.fromMirror ? '镜像可能有延迟' : ''].filter(Boolean).join(' · ') : '';
+        updateEl('updateCurrentVerText').textContent = cur ? 'v' + cur : '';
+        updateEl('updateHasUpdateBadge').textContent = checking ? '正在检查更新…' :
+          flow.error && !ready ? '检查未完成' : !u.checkedAt ? (state.preview ? '只读预览' : '尚未检查') :
+          u.hasUpdate ? '发现新版本 v' + latest : u.fromMirror ? '镜像未发现新版' :
+          latest === cur ? '已是最新版本' : '本机版本较新';
+        updateEl('feedInfo').textContent = checking ? '正在获取版本信息，你可以继续使用工具箱。' :
+          flow.error || (state.preview ? '预览版仅支持检查版本。' : u.hasUpdate && !ready ? '清单签名无效或已过期，已停止更新。' :
+          ready ? (u.verified ? '安装包已校验' : '清单签名有效') + ' · 安装后将重启工具箱' :
+          checkTime || '启动后自动检查，发现新版本时提醒你。');
+        updateEl('btnUpdateCheck').disabled = busy;
+        updateEl('btnUpdateCheck').textContent = checking ? '检查中…' : '重新检查';
+        updateEl('btnUpdateApply').hidden = !ready;
+        updateEl('btnUpdateApply').disabled = !ready || busy;
+        updateEl('btnUpdateApply').textContent = u.verified ? '安装并重启' : '更新并重启';
+        updateEl('releaseDot').hidden = !ready;
+        updateEl('sourceWrap').inert = busy;
+        updateEl('updateLatestVerText').textContent = latest ? 'v' + latest : '';
+        updateEl('updateReleaseNotesBox').textContent = notes || (checking ? '正在获取版本说明…' : '暂无版本说明。');
+        updateEl('releaseDetails').hidden = !u.assetName;
+        updateEl('manifestStatus').textContent = [u.assetName, u.signed ? '清单签名有效' : '仅查询版本',
+          u.verified ? '安装包已校验' : '', checkTime].filter(Boolean).join(' · ');
+        updateEl('updateSha256Text').textContent = u.sha256 ? 'SHA-256  ' + u.sha256 : '';
+        updateEl('releaseVersion').textContent = '90HX Studio  ·  当前版本 v' + cur;
+        updateEl('releaseTitle').textContent = downloading ? (flow.cancelled ? '正在取消…' : '正在下载更新') :
+          installing ? (flow.phase === 'restarting' ? '正在重启工具箱' : '正在准备安装') :
+          flow.error ? '更新未完成' : '发现新版本 v' + latest;
+        updateEl('releaseMeta').textContent = [u.verified ? '安装包已校验' : '清单签名有效',
+          u.size ? megabytes(u.size) : '', u.verified && u.source ? platforms[u.source] : route].filter(Boolean).join('  ·  ');
+        const content = notes || '此版本未提供更新说明。';
+        if (updateEl('releaseNotes').textContent !== content) {
+          updateEl('releaseNotes').textContent = content;
+          updateEl('releaseNotes').scrollTop = 0;
+        }
+        updateEl('releaseProgress').hidden = !downloading;
+        updateEl('releaseHint').textContent = flow.error || (installing ? '请保持窗口打开，工具箱即将重启。' :
+          downloading ? '下载完成后将自动校验并重启工具箱。' : '更新会备份当前版本并重启工具箱，不会重启电脑。');
+        updateEl('releaseHint').classList.toggle('failed', !!flow.error);
+        updateEl('releaseRoute').hidden = busy || !!u.verified;
+        updateEl('releaseLater').disabled = downloading && flow.cancelled;
+        updateEl('releaseLater').hidden = installing;
+        updateEl('releaseLater').textContent = downloading ? '取消下载' : '稍后';
+        updateEl('releaseGo').hidden = busy;
+        updateEl('releaseGo').disabled = busy || !ready;
+        updateEl('releaseGo').textContent = flow.error ? '重试更新' : u.verified ? '安装并重启' : '更新并重启';
       }
 
       /* =======================================================================
          SECTION 6: MODAL, NAVIGATION, KEYBOARD & EVENT DELEGATION
          ======================================================================= */
+      const pcsDialog = document.getElementById('pcs2Dialog');
+      const pcsLaunch = document.getElementById('pcs2Launch');
+      const pcsHint = document.getElementById('pcs2Hint');
+      const pcsDefaultHint = pcsHint.textContent;
+      pcsLaunch.addEventListener('click', () => {
+        pcsHint.textContent = pcsDefaultHint;
+        pcsDialog.querySelector('header img').src = pcsLaunch.querySelector('img').src;
+        pcsDialog.showModal();
+      });
+      pcsDialog.querySelector('.pcs-close').addEventListener('click', () => pcsDialog.close());
+      pcsDialog.addEventListener('click', e => {
+        if (e.target !== pcsDialog) return;
+        const r = pcsDialog.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) pcsDialog.close();
+      });
+      function renderPcs2(sources) {
+        const list = document.getElementById('pcs2List');
+        const template = document.getElementById('pcs2Source');
+        list.replaceChildren();
+        for (const { key, name, code } of sources) {
+          const row = template.content.firstElementChild.cloneNode(true);
+          row.dataset.source = key;
+          row.querySelector('strong').textContent = name;
+          const value = row.querySelector('code');
+          value.textContent = code;
+          const copy = row.querySelector('.pcs-copy');
+          copy.setAttribute('aria-label', '复制' + name + '提取码');
+          copy.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(code);
+              pcsHint.textContent = '已复制' + name + '提取码 ' + code;
+            } catch {
+              const selection = window.getSelection();
+              selection.selectAllChildren(value);
+              pcsHint.textContent = '请按 Ctrl+C 复制选中的提取码。';
+            }
+          });
+          const open = row.querySelector('.pcs-open');
+          open.setAttribute('aria-label', '打开' + name);
+          open.addEventListener('click', async () => {
+            const response = await sendCmd('about.open', { key }, open);
+            if (!response.ok) pcsHint.textContent = name + '打开失败，请检查默认浏览器。';
+          });
+          list.appendChild(row);
+        }
+        pcsLaunch.hidden = !sources.length;
+      }
+
       function renderAbout(data) {
         document.getElementById('aboutVersion').textContent = 'v' + data.version;
         for (const id of ['authorFace', 'groupFace4', 'groupFace5']) {
@@ -1743,9 +1890,10 @@
           img.onerror = () => { img.hidden = true; };
           img.src = data[id];
         }
-        document.getElementById('aboutRepos').innerHTML = data.repos.map(repo =>
-          '<div class="about-repo"><strong>' + escapeHtml(repo.name) + '</strong><span>' + escapeHtml(repo.url) +
-          '</span><button class="btn btn-secondary" data-action="about.open" data-key="' + escapeHtml(repo.key) + '">打开 ↗</button></div>').join('');
+        for (const link of document.querySelectorAll('#aboutRepos .about-repo')) {
+          const repo = data.repos.find(item => item.key === link.dataset.key);
+          if (repo) link.dataset.tip = repo.url;
+        }
       }
       function resumeAnimations() {
         if (isPageHidden || motionPaused || isWindowMinimized) return;
@@ -2283,19 +2431,9 @@
               sendCmd(pc.action, pc.payload, pc.triggerBtn);
             }
             break;
-          case 'settings.save':
-            sendCmd(action, {updateSource: document.getElementById('cfgUpdateSource').value},target);
+          case 'update.check':
+            checkRelease();
             break;
-          case 'update.cancel':
-            sendCmd(action, {},target);
-            break;
-          case 'update.download': {
-            const value = document.getElementById('cfgUpdateSource').value;
-            if (value !== state.settingsState?.updateSource) {
-              sendCmd('settings.save', {updateSource:value},target).then(r => { if(r.ok) beginDownload(target); });
-            } else beginDownload(target);
-            break;
-          }
           case 'device.refresh':
           case 'unlock.scan':
           case 'power.disable':
@@ -2322,8 +2460,6 @@
             openDangerConfirmModal('factory.reset', target);
             break;
           case 'logs.export':
-          case 'update.check':
-          case 'update.apply':
           case 'window.min':
           case 'window.max':
           case 'window.close':
@@ -2480,6 +2616,7 @@
 
       // Keyboard Shortcuts (Section 6.4: Esc closes modal, Ctrl+F focuses log search, Enter on role="button")
       document.addEventListener('keydown', (e) => {
+        if (pcsDialog.open || releaseDialog.open) return;
         if (e.key === 'Escape') {
           /* Esc 只是收起弹窗，不丢已输入的内容（见 closeDangerModal 的 reason） */
           closeDangerModal('escape');
@@ -3094,8 +3231,8 @@
       (function initHxTooltip() {
         let tipEl = null;
 
-        // 右上角窗口三键走自绘浮层；其它地方只保留含中文的说明文案（见 convert）
-        const TIP_ALLOWED = '.window-dots';
+        // 窗口按钮和仓库地址允许纯英文悬浮提示。
+        const TIP_ALLOWED = '.window-dots, #aboutRepos .about-repo';
 
         function allowed(el) {
           return !!(el && el.closest && el.closest(TIP_ALLOWED));

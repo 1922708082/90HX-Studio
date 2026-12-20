@@ -56,11 +56,35 @@ def run(p):
         nav('about')
         page.wait_for_function("Array.from(document.querySelectorAll('#view-about img')).every(i=>i.naturalWidth>0)")
         assert not check('#view-about [data-action="about.refresh"]').count()
-        assert check('#view-about img').count()==3
+        assert check('#view-about .about-avatar img').count()==3
+        assert check('#aboutRepos img').count()==3
+        for repo in samples['about.state']['repos']:
+            link=check('.about-repo[data-key="'+repo['key']+'"]')
+            link.hover()
+            assert check('.hx-tip.show').inner_text()==repo['url']
+            link.click()
+            assert page.evaluate("sent.filter(e=>e.action==='about.open').at(-1).payload.key")==repo['key']
         assert page.evaluate("sent.some(m=>m.action==='about.load')")
         for field in ['authorFace','groupFace4','groupFace5']:
             assert check('#'+field).get_attribute('src')==samples['about.state'][field]
         capture('about')
+        page.evaluate("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async s=>window.copied=s}})")
+        assert page.evaluate("document.querySelector('#pcs2Launch img').naturalWidth===128")
+        page.click('#pcs2Launch img')
+        capture('pcs2')
+        for key,code in [('123pan','fTk5'),('quark','cwBx'),('baidu','5mzw'),('lanzou','3bsc')]:
+            row=check('.pcs-source[data-source="pcs2.'+key+'"]')
+            assert row.locator('code').inner_text()==code
+            row.locator('.pcs-copy').click()
+            assert page.evaluate('window.copied')==code
+            row.locator('.pcs-open').click()
+            assert page.evaluate("sent.filter(e=>e.action==='about.open').at(-1).payload.key")=='pcs2.'+key
+        page.keyboard.press('Escape')
+        assert not check('#pcs2Dialog').is_visible()
+        assert page.evaluate("document.activeElement.id==='pcs2Launch'")
+        page.click('#pcs2Launch')
+        page.mouse.click(10,100)
+        assert not check('#pcs2Dialog').is_visible()
         for ident in ['group4','group5','github','gitee','gitcode']:
             page.click('[data-key="'+ident+'"]')
             assert page.evaluate("sent.at(-1).payload.key")==ident
@@ -125,24 +149,23 @@ def run(p):
         assert check('#btnUpdateApply').is_disabled()
         assert check('#cfgUpdateSource option').count()==4
         capture('update')
-        u=dict(samples['update.state'],latestVersion='7.1.1',hasUpdate=True,checkedAt='12:00',origin='github',verified=True,signed=False)
+        u=dict(samples['update.state'],latestVersion='7.2.0',hasUpdate=True,sha256='a'*64,checkedAt='12:00',origin='github',verified=True,signed=False)
         evt('update.state',u)
-        assert check('#btnUpdateDownload').is_disabled() and check('#btnUpdateApply').is_disabled()
+        assert check('#btnUpdateApply').is_disabled()
         evt('update.state',dict(u,signed=True,verified=False))
-        assert check('#btnUpdateDownload').is_enabled() and check('#btnUpdateApply').is_disabled()
+        assert check('#btnUpdateApply').is_enabled() and check('#releaseDot').is_visible()
         evt('settings.state',dict(updateSource='gitee'))
         assert check('#cfgUpdateSource + .hx-select-trigger').inner_text()=='Gitee'
         page.click('#cfgUpdateSource + .hx-select-trigger')
         page.click('.hx-select-menu.is-open [data-hx-index="3"]')
-        page.click('#btnUpdateDownload')
-        page.wait_for_function("sent.some(msg=>msg.action==='update.download')")
-        assert page.evaluate("sent.some(msg=>msg.action==='settings.save' && msg.payload.updateSource==='gitcode')")
+        page.wait_for_function("sent.some(msg=>msg.action==='settings.save' && msg.payload.updateSource==='gitcode')")
         evt('update.state',dict(u,signed=True,verified=True))
-        assert check('#btnUpdateApply').is_enabled()
+        page.wait_for_function("!document.querySelector('#btnUpdateApply').disabled")
+        assert '安装并重启' in check('#btnUpdateApply').inner_text()
         evt('gpu.list',samples['gpu.list'])
         assert check('#btnUpdateApply').is_enabled()
-        evt('app.version',dict(version='7.1.0',preview=True))
-        assert check('#btnUpdateApply').is_disabled() and check('#btnUpdateDownload').is_disabled()
+        evt('app.version',dict(version='7.1.1',preview=True))
+        assert check('#btnUpdateApply').is_disabled() and not check('#releaseDot').is_visible()
         nav('unlock')
         page.click('.seg-btn[data-card="40HX"]')
         page.wait_for_timeout(80)
@@ -156,6 +179,11 @@ def run(p):
         nav('about')
         page.evaluate("document.body.classList.replace('theme-light','theme-dark')")
         capture('about-small')
+        assert page.evaluate("document.querySelector('.about-foot').getBoundingClientRect().bottom<innerHeight")
+        page.click('#pcs2Launch')
+        capture('pcs2-dark')
+        assert page.evaluate("document.querySelector('#pcs2Dialog').scrollHeight<=document.querySelector('#pcs2Dialog').clientHeight")
+        page.click('.pcs-close')
         assert not errors,errors
         print('WebView page smoke checks passed')
     finally:

@@ -14,6 +14,8 @@ namespace CMP90HXToolbox
         private static volatile bool cancelled;
         private static volatile HttpWebRequest active;
         private static string pendingKey;
+        // 只在接受新请求时复位，不能在工作线程中覆盖用户刚发来的取消。
+        internal static void PrepareDownload() { cancelled=false; }
         public static void Cancel() { cancelled=true; var req=active; if(req!=null) req.Abort(); }
         public static void Reset() { _pendingPackage=null; _pendingSha=null; _pendingVersion=null; }
         public static bool HasVerifiedPackage {
@@ -58,7 +60,7 @@ namespace CMP90HXToolbox
 
         public static UpdateResult Download(Action<string,bool> log,Action<int,long,long> progress)
         {
-            Reset(); cancelled=false;
+            Reset();
             var r=new UpdateResult();
             var p=ReleaseFeed.Latest;
             if(StudioInfo.Preview || !UpdateChecker.Usable(p) || !UpdateChecker.IsNewer(p.Version,HardwareBridge.CurrentVersion()))

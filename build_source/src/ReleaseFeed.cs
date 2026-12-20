@@ -77,6 +77,13 @@ namespace CMP90HXToolbox
             }
             Latest=info;CheckedAt=DateTime.Now.ToString("yyyy-MM-dd HH:mm");
         }
+        // 将用户确认的版本和摘要绑定到当前清单，拒绝迟到的安装请求。
+        internal static bool Matches(string version,string sha256)
+        {
+            var p=Latest;
+            return UpdateChecker.Usable(p) && UpdateChecker.IsNewer(p.Version,HardwareBridge.CurrentVersion()) &&
+                p.Version==version && String.Equals(p.Sha256,sha256,StringComparison.OrdinalIgnoreCase);
+        }
         internal static string State()
         {
             var p=Latest;
@@ -86,7 +93,7 @@ namespace CMP90HXToolbox
                 currentVersion=cur, latestVersion=p==null?null:p.Version,hasUpdate=newer,
                 checkedAt=CheckedAt,origin=Origin,fromMirror=FromMirror,source=Transport,sourceSetting=AppSettings.UpdateSource,
                 verified=UpdateInstaller.HasVerifiedPackage,signed=UpdateChecker.Usable(p),
-                assetName=p==null?null:p.Name,sha256=p==null?null:p.Sha256,releaseNotes=p==null?null:p.Notes
+                size=p==null?0:p.Size,assetName=p==null?null:p.Name,sha256=p==null?null:p.Sha256,releaseNotes=p==null?null:p.Notes
             });
         }
     }

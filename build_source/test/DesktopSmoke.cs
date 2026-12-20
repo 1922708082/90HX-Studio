@@ -11,7 +11,7 @@ using System.Windows.Interop;
 
 internal class DesktopSmoke
 {
-    private static bool preview;
+    private static bool preview,online;
     private static string session;
     private static Window window;
     private static object view;
@@ -43,7 +43,7 @@ internal class DesktopSmoke
                 await Task.Delay(80);
             }
             if(loadedCore!=1) throw new Exception("WebView2.Core load count "+loadedCore);
-            await WaitFor("document.querySelector('#titlebarVersionBadge')?.textContent.includes('v7.1.0') && document.querySelector('#titlebarVersionBadge').textContent.includes('只读预览')==="+(preview?"true":"false"),"edition handshake");
+            await WaitFor("document.querySelector('#titlebarVersionBadge')?.textContent.includes('v7.1.1') && document.querySelector('#titlebarVersionBadge').textContent.includes('只读预览')==="+(preview?"true":"false"),"edition handshake");
             await WaitFor("document.querySelector('#deviceSelector option')?.innerText!=='读取设备中…' && document.querySelector('#heroGpuDisplayName').textContent!=='未知显卡设备'","actual device snapshot",15000);
             await WaitFor("document.querySelector('#gpu3dCard').style.transform.length>0","GPU animation started");
             Console.WriteLine("Temperature "+await Js("document.querySelector('#textGpuTemp').textContent"));
@@ -62,7 +62,11 @@ internal class DesktopSmoke
             await WaitFor("!document.body.classList.contains('window-moving') && !document.hidden","restored after minimize");
             window.Width=1160;window.Height=660;
             await Js("document.querySelector('nav [data-page=about]').click()");
-            await WaitFor("document.querySelectorAll('#aboutRepos .about-repo').length===3 && Array.from(document.querySelectorAll('#view-about img')).filter(i=>i.naturalWidth>0 && !i.hidden).length===3 && !document.querySelector('#view-about').textContent.includes('刷新头像')","author and group images, no refresh button");
+            await WaitFor("document.querySelectorAll('#aboutRepos .about-repo').length===3 && Array.from(document.querySelectorAll('#view-about .about-avatar img')).filter(i=>i.naturalWidth>0 && !i.hidden).length===3 && !document.querySelector('#view-about').textContent.includes('刷新头像')","author and group images, no refresh button");
+            await WaitFor("Array.from(document.querySelectorAll('#aboutRepos img')).filter(i=>i.naturalWidth>0).length===3 && document.querySelector('#pcs2Launch img').naturalWidth===128 && !document.querySelector('#pcs2Launch').hidden","repository icons and PCS2 icon");
+            await Js("document.querySelector('#pcs2Launch').click()");
+            await WaitFor("document.querySelector('#pcs2Dialog').open && document.querySelectorAll('#pcs2List .pcs-open').length===4 && document.querySelector('#pcs2Dialog header img').naturalWidth===128","PCS2 dialog");
+            await Js("document.querySelector('#pcs2Dialog .pcs-close').click()");
             await Js("document.querySelector('nav [data-page=unlock]').click();document.querySelector('[data-card=\"40HX\"]').click()");
             await WaitFor("document.querySelector('#btnUnlockInstall').disabled && document.querySelector('#unlockToolRow').offsetHeight>0 && !document.querySelector('[data-card=\"50HX\"]')","40HX controls");
             await Js("document.querySelector('#unlockToolRow [data-op=check]').click()");
@@ -70,8 +74,8 @@ internal class DesktopSmoke
             await Js("document.querySelector('#safetyCover').click();document.querySelector('nav [data-page=update]').click()");
             await WaitFor("document.querySelector('#btnUnlockInstall').disabled && document.querySelector('#cfgUpdateSource').options.length===4 && document.querySelector('#btnUpdateApply').disabled","cover relocked and update gated");
             if(!preview) {
-                await Js("document.querySelector('#cfgUpdateSource').value='gitee';document.querySelector('[data-action=\"settings.save\"]').click()");
-                await WaitFor("!document.querySelector('[data-action=\"settings.save\"]').disabled","settings saved");
+                await Js("document.querySelector('#cfgUpdateSource').value='gitee';document.querySelector('#cfgUpdateSource').dispatchEvent(new Event('change',{bubbles:true}))");
+                await WaitFor("!document.querySelector('#sourceWrap').inert && document.querySelector('#cfgUpdateSource').value==='gitee'","settings saved");
                 if(!File.ReadAllText(Path.Combine(session,"settings.ini")).Contains("updateSource=gitee")) throw new Exception("wrong source setting");
                 await Js("document.querySelector('nav [data-page=maintenance]').click();document.querySelector('#snapshotLabelInput').value='桌面回归';document.querySelector('#btnSnapshotCreate').click()");
                 await WaitFor("document.querySelector('#view-maintenance .timeline-item')","snapshot created",12000);
@@ -86,6 +90,11 @@ internal class DesktopSmoke
             await WaitFor("!document.querySelector('nav [data-page=logs]').disabled","log response");
             await Js("document.querySelector('nav [data-page=about]').click()");
             await Task.Delay(50);
+            if (online && !preview) {
+                Console.WriteLine("Waiting for automatic startup check");
+                await WaitFor("document.querySelector('#updateLatestVerText').textContent.startsWith('v') && !document.querySelector('#btnUpdateCheck').disabled","automatic update check",76000);
+                Console.WriteLine("Remote version "+await Js("document.querySelector('#updateLatestVerText').textContent"));
+            }
             result=0;
         } catch(Exception ex) { Console.WriteLine("FAIL "+ex.GetBaseException().Message); }
         finally {window.Close();}
@@ -93,6 +102,7 @@ internal class DesktopSmoke
     [STAThread]
     public static int Main(string[] args)
     {
+        online=Array.IndexOf(args,"--online")>=0;
         var product=Assembly.LoadFrom(Path.GetFullPath(args[0]));
         preview=(bool)product.GetType("CMP90HXToolbox.StudioInfo").GetField("Preview",BindingFlags.Static|BindingFlags.NonPublic).GetValue(null);
         if(Array.IndexOf(product.GetManifestResourceNames(),"assets.zip")>=0 || preview!=(args[1]=="preview"))

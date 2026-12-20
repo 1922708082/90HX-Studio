@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta name="hx-build" content="2026-12-19 21:25:12" />
+  <meta name="hx-build" content="2026-12-20 11:07:31" />
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>HX家族多功能工具箱</title>
@@ -5530,22 +5530,57 @@ body.window-moving *, body.window-moving *::before, body.window-moving *::after 
 body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter: none !important; }
 [hidden] { display:none !important }
 #hostNotice { position:fixed; top:52px; left:50%; transform:translateX(-50%); z-index:1000; padding:8px 16px; border-radius:10px; color:var(--text-main); background:var(--card-bg); border:var(--card-border); font-size:12px; pointer-events:none }
-#view-about .card { margin-bottom:14px }
-#view-about p, .about-foot { color:var(--text-sub); font-size:12.5px; line-height:1.65; margin:6px 0 15px }
-#view-about .about-hero { padding:26px 32px; position:relative; overflow:hidden; background:linear-gradient(110deg,var(--card-bg) 27%,color-mix(in srgb,var(--accent) 13%,var(--card-bg))) }
-.about-hero > svg { position:absolute; width:32%; height:100%; right:4%; top:0; color:var(--accent); opacity:.7 }
-.about-caption { font-size:12px; letter-spacing:2px; color:var(--accent); font-weight:700 }
+/* 关于页 */
+#view-about { gap:14px }
+#view-about .page-header { margin:0; align-items:center; padding-bottom:10px }
+#view-about .btn.btn-secondary { min-height:30px; font-size:12px; padding:6px 11px; white-space:nowrap }
+#view-about .card { margin:0 }
+#view-about p, .about-foot { color:var(--text-sub); font-size:12.5px; line-height:1.65; margin:4px 0 14px }
+#view-about .about-hero { padding:24px 30px; position:relative; overflow:hidden; background:linear-gradient(105deg,var(--card-bg) 28%,color-mix(in srgb,var(--accent) 14%,var(--card-bg))) }
+.about-hero::before { content:""; position:absolute; inset:0 0 0 47%; pointer-events:none; background:radial-gradient(circle,rgba(var(--accent-rgb),.27) .8px,transparent 1px) 0 0/14px 14px; mask-image:linear-gradient(105deg,transparent,#000 60%,transparent) }
+#view-about .hx-render { position:absolute; width:44%; height:100%; right:2%; top:0; color:var(--accent); filter:drop-shadow(0 10px 7px #06153045) }
+.about-hero::after { content:""; position:absolute; pointer-events:none; inset:8% 2% 5% 55%; background:radial-gradient(ellipse closest-side,rgba(var(--accent-rgb),.23),transparent); z-index:-1 }
+.hx-fan { transform-origin:0 0 }
+@media (prefers-reduced-motion:no-preference) {
+  body:not(.perf-low) #view-about.active .hx-fan { animation:hxFanTurn 8s linear infinite }
+  body:not(.perf-low) #view-about.active .hx-glint { animation:hxShine 3.2s ease-in-out infinite }
+}
+@keyframes hxFanTurn { to { transform:rotate(360deg) } }
+@keyframes hxShine { from { stroke-dashoffset:13 } 75%,to { stroke-dashoffset:-100 } }
+.about-caption { font-size:12px; letter-spacing:2px; color:var(--sidebar-btn-active); font-weight:700 }
 .about-hero h1 { margin:5px 0; font-weight:800; color:var(--text-main); font-size:30px; letter-spacing:-1px }
 .about-hero h1 span { vertical-align:middle; letter-spacing:0 }
-.about-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px }
-.about-profile { display:flex; align-items:center; gap:14px; margin-top:15px; font-size:15px; color:var(--text-main) }
-#view-about .about-profile p { margin:3px 0 0 }
-.about-avatar { position:relative; display:grid; place-items:center; border-radius:50%; width:54px; height:54px; background:color-mix(in srgb,var(--accent) 11%,transparent); color:var(--accent); font-weight:800; flex-shrink:0 }
-.about-avatar img { position:absolute; width:100%;height:100%;border-radius:inherit }
-.about-avatar .svg-icon { width:26px;height:26px }
-.about-repo { display:grid; grid-template-columns:116px 1fr auto; align-items:center; gap:14px; padding:12px 0; border-top:1px solid var(--border-soft); font-size:13px; color:var(--text-main) }
-.about-repo span { font-size:12.5px; color:var(--text-sub); user-select:text; overflow-wrap:anywhere }
-.about-foot { text-align:center }
+.about-grid { display:grid; grid-template-columns:.88fr 1.12fr; gap:14px }
+#view-about .about-grid .card { display:flex; flex-direction:column; padding:18px 20px }
+#view-about .card-title { margin:0 0 8px; font-size:13px }
+.about-profile { display:flex; align-items:center; gap:14px; flex:1; padding-bottom:8px; font-size:16px; color:var(--text-main) }
+.about-profile .btn { margin-left:auto }
+#view-about .about-profile p { margin:4px 0 0; user-select:text }
+.about-avatar { position:relative; display:grid; place-items:center; border-radius:50%; width:58px; height:58px; background:rgba(var(--accent-rgb),.11); color:var(--accent); font-weight:800; flex-shrink:0; box-shadow:0 0 0 3px var(--card-bg),0 0 0 4px var(--divider-line) }
+.about-avatar img { position:absolute; width:100%;height:100%;border-radius:inherit;object-fit:cover }
+.group-entry { display:grid;grid-template-columns:38px 1fr auto;gap:14px;align-items:center;padding:10px 0;font-size:13px;color:var(--text-main) }
+.group-entry + .group-entry { border-top:1px solid var(--divider-line) }
+.group-entry .about-avatar { width:38px;height:38px;box-shadow:none }
+.group-id { display:block; margin-top:3px; font-weight:400; font-size:12px; color:var(--text-sub);user-select:text }
+.about-links, #aboutRepos, .about-repo { display:flex; align-items:center }
+#view-about .about-links { padding:12px 20px; gap:26px }
+#view-about .about-links .card-title { margin:0 }
+#aboutRepos { gap:10px; flex:1 }
+.about-repo { flex:1; gap:9px; padding:8px 12px; background:var(--card-sub-bg); color:var(--text-main); border-radius:10px; border:1px solid var(--divider-line); font-family:inherit; font-size:13px; font-weight:600; cursor:pointer; transition:background .18s, border-color .18s }
+.about-repo img { width:20px; height:20px; object-fit:contain }
+.theme-dark .about-repo[data-key="github"] img { filter:brightness(0) invert(1) }
+.about-repo small { font-size:10.5px; font-weight:600; padding:2px 6px; border-radius:6px; background:rgba(var(--accent-rgb),.1); color:var(--sidebar-btn-active) }
+.about-repo::after { content:"↗"; margin-left:auto; font-size:15px; color:var(--text-sub) }
+.about-repo:hover { background:rgba(var(--accent-rgb),.08); border-color:var(--accent) }
+.about-foot { text-align:center; margin:2px 0; font-size:11.5px }
+@media(max-height:740px) {
+  #view-about { gap:10px }
+  #view-about .about-hero { padding:15px 24px }
+  #view-about .about-grid .card { padding:12px 16px }
+  #view-about .about-hero p { margin-bottom:9px }
+  #view-about .about-links { padding:10px 16px }
+  .group-entry { padding:8px 0 }
+}
 #unlockToolRow { gap:12px; align-items:center; justify-content:space-between; margin-top:18px; padding-top:14px; border-top:1px solid var(--border-soft); font-size:13px; color:var(--text-sub) }
 #unlockToolRow div { display:flex;gap:8px }
 #unlockChannelsGrid { grid-template-columns:repeat(2,minmax(0,1fr)) }
@@ -5554,21 +5589,11 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
 #view-device .header-actions .hx-select { width:clamp(215px,26vw,300px) }
 #view-device .header-actions button { flex-shrink:0 }
 #view-device .hx-select-value { text-overflow:ellipsis;overflow:hidden;white-space:nowrap }
-#view-update .form-row .hx-select { min-width:140px; width:auto }
 #deviceSelector { max-width:300px }
 @media (max-height:740px) { .sidebar .nav-item { padding-block:7px; min-height:33px } .sidebar .nav-list { gap:3px } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important }
 }
-.about-grid { grid-template-columns: .84fr 1.16fr }
-.group-entry { display:grid;grid-template-columns:42px 1fr auto;gap:12px;align-items:center;padding:10px 0;font-size:13px;color:var(--text-main) }
-.group-entry + .group-entry { border-top:1px solid var(--border-soft) }
-.group-entry .about-avatar { width:42px;height:42px }
-.group-entry strong { overflow-wrap:anywhere }
-.about-links .card-title { display:flex;align-items:center;justify-content:space-between }
-.group-id { display:block; margin-top:4px; font-weight:400; font-size:12px; color:var(--text-sub);user-select:text }
-
-#view-about .about-profile { margin-bottom:24px }
 .thermals { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0 0 14px;gap:10px;color:var(--text-sub);font-size:12px }
 .thermals span { display:flex;align-items:center;justify-content:space-between;gap:4px;border:1px solid var(--border-soft);padding:12px;border-radius:11px }
 .thermals strong { color:var(--text-main);font-variant-numeric:tabular-nums }
@@ -5584,6 +5609,93 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
 #note40 { margin:14px 0 0; padding-top:10px; border-top:1px solid var(--border-soft) }
 #unlockLatchBox .latch-desc { flex:1 1 350px }
 #unlockActionSummaryText { font-size:12.5px; line-height:1.6; overflow-wrap:anywhere }
+
+/* 推荐工具只占侧栏底部一行。较矮的窗口独立滚动导航区。 */
+.sidebar > div:first-child { min-height:0; overflow-y:auto; scrollbar-width:none; padding:0 3px 5px }
+#pcs2Launch, #pcs2Dialog button { font:inherit; color:inherit; cursor:pointer; border:0; background:transparent }
+#pcs2Launch { display:flex; align-items:center; flex:none; gap:11px; text-align:left; margin:10px 3px 3px; padding:10px 11px; border-radius:12px; color:var(--text-main); border:1px solid var(--divider-line); background:linear-gradient(110deg, var(--modal-bg),color-mix(in srgb,var(--accent) 8%,var(--modal-bg))); transition:border-color .2s,transform .2s }
+#pcs2Launch:hover { transform:translateY(-2px); border-color:var(--accent) }
+#pcs2Launch img, #pcs2Dialog header img { border-radius:24%; box-shadow:0 3px 9px #0002; outline:1px solid #ffffff22 }
+#pcs2Launch small { display:block; font-size:11px; font-weight:600; color:var(--text-sub); letter-spacing:.5px }
+#pcs2Launch strong { font-size:15px; letter-spacing:.6px }
+#pcs2Launch svg, #pcs2Dialog svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+#pcs2Launch svg { margin-left:auto; color:var(--text-sub) }
+#pcs2Dialog { width:min(508px,94vw); max-height:94vh; margin:auto; padding:0; background:var(--modal-bg); color:var(--text-main); border:1px solid var(--divider-line); border-radius:20px; box-shadow:var(--frame-shadow); font-size:13px; overflow:auto }
+#pcs2Dialog::backdrop { background:var(--overlay-mask); backdrop-filter:blur(5px) }
+@media (prefers-reduced-motion:no-preference) {
+  body:not(.perf-low) #pcs2Dialog[open] { animation:pcsReveal .22s var(--ease-std) }
+  @keyframes pcsReveal { from { opacity:0; transform:translateY(8px) scale(.985) } }
+}
+#pcs2Dialog header { display:flex; align-items:center; gap:15px; padding:23px 24px 15px; background:radial-gradient(ellipse at 0% 0%,rgba(var(--accent-rgb),.15),transparent 72%) }
+#pcs2Title { font-size:25px; font-weight:800; letter-spacing:.5px; line-height:1.2 }
+#pcs2Dialog header span { color:var(--text-sub); font-size:13px }
+#pcs2Dialog button { display:inline-flex; align-items:center; justify-content:center; gap:4px; border-radius:8px; padding:7px 10px; font-size:12px; font-weight:650; transition:background .18s,color .18s }
+#pcs2Dialog .pcs-close { align-self:flex-start; margin:-6px -6px 0 auto; padding:7px; color:var(--text-sub) }
+#pcs2Intro { margin:0 24px 20px; color:var(--text-sub); line-height:1.75 }
+#pcs2Dialog section { margin:0 24px }
+.pcs-heading { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px }
+.pcs-heading h3 { font-size:14px }
+.pcs-heading span, #pcs2Hint, .pcs-password { color:var(--text-sub); font-size:12px }
+#pcs2List { border:1px solid var(--divider-line); border-radius:12px }
+.pcs-source { display:flex; align-items:center; padding:10px 12px; gap:8px }
+.pcs-source + .pcs-source { border-top:1px solid var(--divider-line) }
+#pcs2Dialog .pcs-cloud { box-sizing:content-box; padding:6px; border-radius:9px; background:color-mix(in srgb,currentColor 10%,transparent); color:var(--cloud,#3982ff) }
+.pcs-source[data-source="pcs2.quark"] { --cloud:#8d64ed }
+.pcs-source[data-source="pcs2.baidu"] { --cloud:#4185fb }
+.pcs-source[data-source="pcs2.lanzou"] { --cloud:#11a9aa }
+.pcs-source strong { flex:1 }
+.pcs-password code { margin-left:3px; user-select:all; cursor:text; font:600 14px Consolas,monospace; color:var(--text-main); letter-spacing:.5px }
+#pcs2Dialog .pcs-copy { color:var(--sidebar-btn-active) }
+#pcs2Dialog .pcs-open { border:1px solid var(--divider-line); color:var(--text-main); padding:6px 10px }
+#pcs2Dialog .pcs-open svg { width:14px; height:14px }
+#pcs2Dialog button:hover { color:var(--sidebar-btn-active); background:rgba(var(--accent-rgb),.12) }
+#pcs2Hint { margin:14px 24px 20px; line-height:1.6 }
+
+/* 更新中心与启动提醒 */
+#releaseDot { margin-left:auto; width:7px; height:7px; border-radius:50%; background:var(--accent); box-shadow:0 0 8px rgba(var(--accent-rgb),.42) }
+#view-update { color:var(--text-main); gap:14px }
+#view-update .page-header { align-items:center; margin:0 }
+#view-update .card { padding:20px 22px; margin:0 }
+#view-update h2, #releaseDialog h2 { font-size:22px; line-height:1.4; font-weight:800; margin:4px 0 }
+#view-update h3 { font-size:14px; margin:0 0 6px }
+#view-update p, #releaseHint, #releaseMeta { color:var(--text-sub); font-size:12px; line-height:1.6 }
+.release-hero, .release-settings, #releaseDialog header, #releaseDialog footer { display:flex; align-items:center; gap:18px }
+#view-update .release-hero, #releaseDialog header { background:linear-gradient(106deg,color-mix(in srgb,var(--accent) 12%,var(--modal-bg)),var(--modal-bg) 80%) }
+#view-update .release-hero { padding:26px 24px }
+.release-mark { flex:none; width:56px; height:56px; display:grid; place-items:center; background:linear-gradient(145deg,#38c3fe,#296ce8 61%,#5345c8); border-radius:17px; box-shadow:inset 0 1px 2px #fff6,0 7px 24px rgba(var(--accent-rgb),.25) }
+.release-mark svg { width:36px; stroke:#fff; stroke-linejoin:round; stroke-linecap:round; stroke-width:2.5; fill:none }
+.release-summary { flex:1; min-width:0; overflow-wrap:anywhere }
+.release-version { font-size:12px; color:var(--text-sub); font-weight:600; letter-spacing:.4px }
+.release-settings { justify-content:space-between }
+#sourceWrap { flex:0 0 218px }
+#sourceWrap .hx-select { width:100% }
+#sourceWrap[inert] { opacity:.6 }
+#updateLatestVerText { color:var(--sidebar-btn-active); margin-left:6px; font-weight:600; font-size:12px }
+.release-notes { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; font-size:13px; color:var(--text-sub); line-height:1.85 }
+#updateReleaseNotesBox { margin-top:12px }
+#releaseDetails { border-top:1px solid var(--divider-line); margin-top:16px; padding-top:12px; font-size:12px; color:var(--text-sub); line-height:1.9 }
+#releaseDetails summary { cursor:pointer; font-weight:600 }
+#releaseDetails code { overflow-wrap:anywhere; user-select:all }
+#releaseDialog { color:var(--text-main); background:var(--modal-bg); width:min(94vw,514px); margin:auto; padding:0; max-height:92vh; border:1px solid var(--divider-line); border-radius:20px; box-shadow:var(--frame-shadow); overflow:auto }
+#releaseDialog::backdrop { background:var(--overlay-mask); backdrop-filter:blur(5px) }
+#releaseDialog header { padding:24px 26px; border-bottom:1px solid var(--divider-line) }
+#releaseDialog h2 { margin-bottom:0 }
+#releaseDialog .release-body { padding:18px 26px 0 }
+#releaseDialog footer { justify-content:flex-end; padding:18px 26px 24px; gap:10px }
+#releaseMeta { display:flex; align-items:center; gap:8px; font-weight:600 }
+#releaseMeta::before { content:""; width:7px; height:7px; border-radius:50%; background:#16bb89 }
+#releaseNotes { max-height:min(245px,32vh); padding:13px 15px; margin:14px 0; overflow:auto; scrollbar-width:thin; color:var(--text-main); background:var(--card-sub-bg); border:1px solid var(--divider-line); border-radius:12px }
+#releaseHint.failed { color:var(--danger); overflow-wrap:anywhere }
+#releaseRoute { margin-right:auto; background:none; border:0; font:inherit; font-size:12px; color:var(--text-sub); cursor:pointer; padding:6px 0 }
+#releaseRoute:hover { color:var(--sidebar-btn-active) }
+#releaseProgress { margin:14px 0; color:var(--text-sub); font-size:12px; font-variant-numeric:tabular-nums }
+#releaseProgress > div { display:flex; justify-content:space-between; margin-top:6px }
+#releaseProgress progress { display:block; width:100%; height:8px; border-radius:5px; overflow:hidden; border:0; appearance:none; background:var(--divider-line) }
+#releaseProgress progress::-webkit-progress-bar { background:transparent }
+#releaseProgress progress::-webkit-progress-value { background:linear-gradient(90deg,#3f6df6,var(--accent)); border-radius:inherit; transition:width .25s ease-out }
+@media(prefers-reduced-motion:no-preference) {
+  body:not(.perf-low) #releaseDialog[open] { animation:pcsReveal .22s var(--ease-std) }
+}
 
   </style>
 </head>
@@ -5744,7 +5856,7 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
               <li>
                 <button class="nav-item" data-action="nav.switch" data-page="update">
                   <svg class="nav-icon" viewBox="0 0 24 24"><rect class="svg-tone" x="4" y="14" width="16" height="6" rx="2"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path class="svg-line" d="M8 10l4 4 4-4M12 14V4"/></svg>
-                  <span>软件更新</span>
+                  <span>软件更新</span><span id="releaseDot" hidden aria-label="有新版本"></span>
                 </button>
               </li>
               <li>
@@ -5756,6 +5868,11 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
             </ul>
           </div>
 
+          <button type="button" id="pcs2Launch" aria-haspopup="dialog" aria-controls="pcs2Dialog" hidden>
+            <img src="data:image/png;base64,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" alt="" width="36" height="36">
+            <span><small>推荐工具</small><strong>PCS2</strong></span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+          </button>
           <div class="sidebar-footer">
             <div class="hw-status-title">
               <span>当前显卡</span>
@@ -6951,152 +7068,102 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
             </div>
           </div>
 
-<!-- PAGE: update · 单独维护，构建时注入 index.html 的 #pageHost -->
 <div id="view-update" class="view-panel">
-            <div class="page-header">
-              <div>
-                <div class="page-title">
-                  <svg class="svg-icon" viewBox="0 0 24 24"><rect class="svg-tone" x="4" y="14" width="16" height="6" rx="2"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M8 10l4 4 4-4M12 14V4"/></svg>
-                  <span>软件更新</span>
-                </div>
-                <div class="page-desc">版本检查与安全校验更新</div>
-              </div>
-              <div class="header-actions">
-                <button class="btn btn-secondary" data-action="update.check" id="btnUpdateCheck">
-                  <svg class="svg-icon" viewBox="0 0 24 24"><circle class="svg-tone" cx="12" cy="12" r="8.5"/><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M20.5 3.5v5h-5"/></svg>
-                  <span>检查更新</span>
-                </button>
-                <button class="btn btn-secondary" data-action="update.download" id="btnUpdateDownload" disabled>
-                  <svg class="svg-icon" viewBox="0 0 24 24"><rect class="svg-tone" x="4" y="14" width="16" height="6" rx="2"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M8 10l4 4 4-4M12 14V4"/></svg>
-                  <span>下载更新</span>
-                </button>
-                <button class="btn btn-primary" data-action="update.apply" id="btnUpdateApply" disabled>
-                  <svg class="svg-icon" viewBox="0 0 24 24"><circle class="svg-tone" cx="12" cy="12" r="8.5"/><path d="M5.5 12.5l4.5 4.5L19 7.5"/></svg>
-                  <span>应用更新</span>
-                </button>
-              </div>
-            </div>
-
-            <div id="updateStateBanner"></div>
-
-            <div class="card" style="margin-bottom:14px">
-              <div class="form-row" style="display:flex;align-items:center;gap:12px">
-                <label for="cfgUpdateSource" class="card-title" style="margin:0">下载平台</label>
-                <select id="cfgUpdateSource" class="select-input" style="flex:1">
-                  <option value="auto">自动 · GitHub 优先</option>
-                  <option value="github">GitHub</option>
-                  <option value="gitee">Gitee</option>
-                  <option value="gitcode">GitCode</option>
-                </select>
-                <button class="btn btn-secondary" data-action="settings.save">保存</button>
-                <button class="btn btn-secondary" data-action="update.cancel" id="cancelDownload" hidden>取消下载</button>
-              </div>
-              <p class="page-desc" style="margin-top:10px">自动模式依次尝试 GitHub、Gitee、GitCode。手动选择仅从指定平台下载。仅安装签名及 SHA-256 校验通过的新版本。</p>
-              <p class="page-desc" id="feedInfo"></p>
-            </div>
-            <div class="card">
-              <div class="card-title">
-                <span>校验流程</span>
-                <span class="tag" id="updateHasUpdateBadge">未知</span>
-              </div>
-              <div class="boot-chain-stage">
-                <div class="chain-node">
-                  <div class="node-icon" id="manifestIcon">
-                    <svg class="svg-icon" viewBox="0 0 24 24"><circle class="svg-tone" cx="12" cy="12" r="8.5"/><path d="M5.5 12.5l4.5 4.5L19 7.5"/></svg>
-                  </div>
-                  <div class="node-title">清单签名</div>
-                  <div class="node-status" id="manifestStatus">尚未检查</div>
-                </div>
-
-                <div class="chain-link-arrow active"></div>
-
-                <div class="chain-node">
-                  <div class="node-icon" id="updateNodeDownload">
-                    <svg class="svg-icon" viewBox="0 0 24 24"><rect class="svg-tone" x="4" y="14" width="16" height="6" rx="2"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M8 10l4 4 4-4M12 14V4"/></svg>
-                  </div>
-                  <div class="node-title" id="updateNodeAssetTitle">获取安装包</div>
-                  <div class="node-status" id="updateNodeAssetSub">待下载</div>
-                </div>
-
-                <div class="chain-link-arrow" id="updateArrowVerify"></div>
-
-                <div class="chain-node">
-                  <div class="node-icon" id="updateNodeVerify">
-                    <svg class="svg-icon" viewBox="0 0 24 24"><path class="svg-tone" d="M12 3L4 6.5v5.5c0 5 3.4 9.3 8 10.5 4.6-1.2 8-5.5 8-10.5V6.5L12 3z"/><path d="M12 3L4 6.5v5.5c0 5 3.4 9.3 8 10.5 4.6-1.2 8-5.5 8-10.5V6.5L12 3z"/><circle cx="12" cy="11" r="2"/><path d="M12 13v3"/></svg>
-                  </div>
-                  <div class="node-title">哈希校验</div>
-                  <div class="node-status" id="updateNodeVerifySub">待校验</div>
-                </div>
-              </div>
-            </div>
-
-            <div class="two-col-grid">
-              <div class="card">
-                <div class="card-title">
-                  <span title="update.state">版本状态</span>
-                </div>
-                <table class="data-table kv-table">
-                  <tbody>
-                    <tr>
-                      <td title="currentVersion">当前版本</td>
-                      <td id="updateCurrentVerText">--</td>
-                    </tr>
-                    <tr>
-                      <td title="latestVersion">最新版本</td>
-                      <td id="updateLatestVerText" style="color:var(--accent);font-weight:800;">--</td>
-                    </tr>
-                    <tr>
-                      <td title="assetName">安装包</td>
-                      <td id="updateAssetNameText">--</td>
-                    </tr>
-                    <tr>
-                      <td title="sha256">哈希值</td>
-                      <td id="updateSha256Text" style="word-break:break-all;">--</td>
-                    </tr>
-                    <tr>
-                      <td title="verified">校验状态</td>
-                      <td id="updateVerifiedText">--</td>
-                    </tr>
-                  </tbody>
-                </table>
-
-                <div class="progress-wrap" id="updateProgressWrap">
-                  <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--text-sub);font-family:ui-monospace,monospace;">
-                    <span id="updateProgressStage">准备下载...</span>
-                    <span id="updateProgressPercent">0%</span>
-                  </div>
-                  <div class="progress-track">
-                    <div class="progress-fill" id="updateProgressFill" style="width:0%;"></div>
-                  </div>
-                </div>
-              </div>
-
-              <div class="card">
-                <div class="card-title">
-                  <span title="releaseNotes">更新说明</span>
-                </div>
-                <pre id="updateReleaseNotesBox" style="white-space:pre-wrap;font-family:inherit;font-size:12.5px;color:var(--text-sub);line-height:1.65;background:var(--card-sub-bg);padding:12px;border-radius:12px;border:var(--card-border);min-height:160px;">暂无说明</pre>
-              </div>
-            </div>
-          </div>
+  <div class="page-header">
+    <div class="page-title">软件更新</div>
+    <button class="btn btn-secondary" data-action="update.check" id="btnUpdateCheck">重新检查</button>
+  </div>
+  <section class="card release-hero">
+    <div class="release-mark" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M10 20 20 10 30 20M20 11v18M9 28v3h22v-3"/></svg></div>
+    <div class="release-summary">
+      <div class="release-version">90HX Studio <span id="updateCurrentVerText"></span></div>
+      <h2 id="updateHasUpdateBadge" aria-live="polite">准备检查更新</h2>
+      <p id="feedInfo"></p>
+    </div>
+    <button class="btn btn-primary" id="btnUpdateApply" disabled hidden>更新并重启</button>
+  </section>
+  <section class="card release-settings">
+    <div><h3>下载线路</h3><p>自动模式依次尝试 GitHub、Gitee 和 GitCode。更改后自动保存。</p></div>
+    <div id="sourceWrap"><select id="cfgUpdateSource" class="select-input" aria-label="下载线路">
+      <option value="auto">自动 · GitHub 优先</option>
+      <option value="github">GitHub</option>
+      <option value="gitee">Gitee</option>
+      <option value="gitcode">GitCode</option>
+    </select></div>
+  </section>
+  <section class="card release-info">
+    <h3>版本说明 <span id="updateLatestVerText"></span></h3>
+    <div class="release-notes" id="updateReleaseNotesBox"></div>
+    <details id="releaseDetails" hidden>
+      <summary>安装包及校验信息</summary>
+      <div id="manifestStatus"></div>
+      <code id="updateSha256Text"></code>
+    </details>
+  </section>
+</div>
 
 <div id="view-about" class="view-panel">
   <div class="page-header">
-    <div><div class="page-title">关于</div><div class="page-desc">作者、交流与项目地址</div></div>
+    <div class="page-title">关于</div>
+    <button class="btn btn-secondary" data-action="about.open" data-key="issues">提交反馈 ↗</button>
   </div>
   <section class="card about-hero">
-    <svg viewBox="0 0 260 180" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" transform="rotate(-15 130 90)">
-      <rect x="24" y="34" width="212" height="112" rx="14"/><rect x="32" y="42" width="196" height="96" rx="10"/>
-      <path d="M58 146v8h98v-8m8 0v8h32v-8M16 32v117m-8-105h8M16 125h8"/>
-      <g id="aboutRotor"><circle cx="80" cy="90" r="38"/><circle cx="80" cy="90" r="11"/>
-        <path id="aboutBlade" d="M80 79Q76 58 56 66Q70 51 84 57L90 86Z" fill="currentColor" fill-opacity=".14"/>
-        <use href="#aboutBlade" transform="rotate(60 80 90)"/><use href="#aboutBlade" transform="rotate(120 80 90)"/><use href="#aboutBlade" transform="rotate(180 80 90)"/><use href="#aboutBlade" transform="rotate(240 80 90)"/><use href="#aboutBlade" transform="rotate(300 80 90)"/>
-      </g><use href="#aboutRotor" x="100"/>
-    </g></svg>
+    <svg class="hx-render" viewBox="0 -5 420 216" aria-hidden="true">
+      <defs>
+        <linearGradient id="hxBody" x2=".28" y2="1">
+          <stop stop-color="#7c8da6"/><stop offset=".09" stop-color="#344359"/><stop offset=".39" stop-color="#1d293e"/><stop offset=".75" stop-color="#10192a"/><stop offset="1" stop-color="#3a4b60"/>
+        </linearGradient>
+        <linearGradient id="hxSteel" x2=".23" y2="1">
+          <stop stop-color="#ecf6ff"/><stop offset=".16" stop-color="#a7bad0"/><stop offset=".51" stop-color="#51637c"/><stop offset=".7" stop-color="#8294ac"/><stop offset="1" stop-color="#c3d4e4"/>
+        </linearGradient>
+        <linearGradient id="hxFin" x2=".96" y2=".24">
+          <stop stop-color="#0d1626"/><stop offset=".54" stop-color="#29374b"/><stop offset=".92" stop-color="#667993"/><stop offset="1" stop-color="#92a8bf"/>
+        </linearGradient>
+        <radialGradient id="hxCore" fx="30%" fy="18%"><stop stop-color="#59728d"/><stop offset=".48" stop-color="#263950"/><stop offset="1" stop-color="#0b1425"/></radialGradient>
+        <pattern id="hxSinks" width="4" height="4" patternUnits="userSpaceOnUse"><path stroke="#8498b0" d="M1 0v4"/><path stroke="#0a0f19" stroke-width="2" d="M3 0v4"/></pattern>
+        <pattern id="hxPins" width="3" height="8" patternUnits="userSpaceOnUse"><path stroke="#ebbd63" stroke-width="2" d="M1 0v8"/></pattern>
+        <path id="hxBlade" d="M-4 -13 Q-32 -32 -13 -52 Q3 -57 17 -52 Q-5 -44 7 -13Z" fill="url(#hxFin)" stroke="#8ea8c5" stroke-opacity=".35" stroke-width=".65"/>
+        <g id="hxSpinner">
+          <use href="#hxBlade"/><use href="#hxBlade" transform="rotate(40)"/><use href="#hxBlade" transform="rotate(80)"/>
+          <use href="#hxBlade" transform="rotate(120)"/><use href="#hxBlade" transform="rotate(160)"/><use href="#hxBlade" transform="rotate(200)"/>
+          <use href="#hxBlade" transform="rotate(240)"/><use href="#hxBlade" transform="rotate(280)"/><use href="#hxBlade" transform="rotate(320)"/>
+        </g>
+        <g id="hxWell">
+          <circle r="64" fill="#080f19" stroke="url(#hxSteel)" stroke-width="2"/>
+          <circle r="59" fill="url(#hxSinks)" stroke="#243448" stroke-width="5"/>
+          <circle r="56" opacity=".65" fill="#070b13"/>
+          <circle r="61" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="72 24"/>
+        </g>
+        <g id="hxHub">
+          <circle r="19" fill="#060d18"/><circle r="16.8" fill="url(#hxCore)" stroke="url(#hxSteel)"/>
+          <path d="M-9 -5V5M-3 -5V5M-9 0h6M1 -5 9 5M9 -5 1 5" stroke="#e2f4ff" fill="none" stroke-width="2"/>
+        </g>
+        <g id="hxBolt"><circle r="3.3" fill="#0e1925" stroke="#8898ae"/><path d="M-1.8 0h3.6M0 -1.8v3.6" stroke="#60768c"/></g>
+      </defs>
+      <g transform="translate(211 95) rotate(-9) skewX(-9) scale(1 .82)">
+        <path d="M-163 -70h322l10 8v130l-11 14h-321Z" fill="#080f1a" stroke="#415368"/>
+        <path d="M-160 64h321v14h-321z" fill="url(#hxSinks)"/>
+        <path d="M-136 79h22v10h-22zm27 0H-4v10h-105z" fill="#392a1f" stroke="#a57838"/>
+        <path d="M-136 80h22v8h-22zm27 0H-4v8h-105z" fill="url(#hxPins)"/>
+        <path d="M-169 -80h-16v-5h22V78h-6zm0 158h5v15h-5z" fill="url(#hxSteel)" stroke="#677992"/>
+        <path d="M-163 -52h14v106h-14z" fill="url(#hxSinks)"/>
+        <path d="M-155 -56l16 -18h275l22 18V52l-20 20h-274l-19 -19Z" fill="url(#hxBody)" stroke="#8195af" stroke-width="1.4"/>
+        <path d="M-154 -36l31 -33h81l29 28 -15 -28h56l-15 28 29 -28h81l33 33 -18 -33 -9 -4h-266zM-154 37l33 32h67l37 -26 -21 26h76L17 43l37 26h69l32 -32 -16 30 -8 4h-269Z" fill="url(#hxSteel)"/>
+        <path d="M-137 -59h9l-22 33v-11zm275 0h-9l22 33v-11zM-150 27l20 30h-7l-13 -17zm300 0-20 30h7l13 -17z" fill="currentColor"/>
+        <path d="M0 -52 13 -21 8 0 13 21 0 52 -13 21 -8 0 -13 -21Z" fill="url(#hxSteel)"/>
+        <path d="M0 -27 5 0 0 27 -5 0Z" fill="#061220"/>
+        <path d="M0 -18V18" stroke="currentColor" stroke-width="2"/>
+        <g transform="translate(-77 0)"><use href="#hxWell"/><g class="hx-fan"><use href="#hxSpinner"/></g><use href="#hxHub"/></g>
+        <g transform="translate(77 0)"><use href="#hxWell" transform="rotate(45)"/><g class="hx-fan"><use href="#hxSpinner"/></g><use href="#hxHub"/></g>
+        <path d="M-106 75H-22l6 -5h32l6 5h84" fill="none" stroke="currentColor" stroke-width="3"/>
+        <path class="hx-glint" d="M-106 75H-22l6 -5h32l6 5h84" pathLength="100" fill="none" stroke="#edffff" stroke-width="2.2" stroke-dasharray="13 100"/>
+        <use href="#hxBolt" x="-139" y="-57"/><use href="#hxBolt" x="139" y="-57"/><use href="#hxBolt" x="-139" y="57"/><use href="#hxBolt" x="139" y="57"/>
+      </g>
+    </svg>
     <div class="about-caption">HX 家族多功能工具箱</div>
     <h1>90HX Studio <span id="aboutVersion" class="tag accent"></span></h1>
-    <p>面向 NVIDIA CMP 系列的设备监控与维护工具</p>
-    <button class="btn btn-primary" data-action="nav.switch" data-page="update">前往软件更新</button>
+    <p>NVIDIA CMP 系列显卡监控与维护工具</p>
+    <button class="btn btn-primary" data-action="nav.switch" data-page="update">软件更新 →</button>
   </section>
   <div class="about-grid">
     <section class="card">
@@ -7104,8 +7171,8 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
       <div class="about-profile">
         <div class="about-avatar"><span>HX</span><img hidden alt="作者 QQ 头像" id="authorFace"></div>
         <div><strong id="authorName">你好</strong><p>QQ · <span id="authorQQ">1922708082</span></p></div>
+        <button class="btn btn-secondary" data-action="about.copy" data-field="authorQQ">复制 QQ 号</button>
       </div>
-      <button class="btn btn-secondary" data-action="about.copy" data-field="authorQQ">复制 QQ 号</button>
     </section>
     <section class="card">
       <div class="card-title">QQ 交流群</div>
@@ -7123,7 +7190,14 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
       </div>
     </section>
   </div>
-  <section class="card about-links"><div class="card-title">项目仓库<button class="btn btn-secondary" data-action="about.open" data-key="issues">提交反馈 ↗</button></div><div id="aboutRepos"></div></section>
+  <section class="card about-links">
+    <div class="card-title">项目仓库</div>
+    <div id="aboutRepos">
+      <button class="about-repo" data-action="about.open" data-key="github"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAACXBIWXMAAAsTAAALEwEAmpwYAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAANTSURBVHgBvVeNTdtAFH7vbCilUptuYFQihUhNzQQJEzSZoGSChgkIEwATNJ0AmICM4ISKWCKoHiGtVDUCn1/v2cRx4nNIcNRPgpzvnd/fvT8jLAnLsgrGVqEOQlaR0AYECwgKIRFhpNYeITkQYFeOf195njdahi8+K7hUsgzcaCPi51jgElDKdGTweOK5rgcvUYAtNl+/PVbLFuSBoDP/j3Hiec5oaQUiqzevFdGCNYAAPEkPBzpviPmNYrlsr1M4g3kxz2KxbGtoU6zb8nnoPBF7IIzyOeH8gvp/Gf2uCJUZRNRRK2e6FXnCsuxCSgEOuJTlBO3h4KZxP+jvKGbNWBFOu5AxdeO/aO9JMBwOb/vv792bJlBwNKsXWOYbeZx4jlxv4ubPlBG+2L+7c2ILLFtpPh4XslLLKtkWjGGUjHjeMzFI8fbpYYf5mPzAea5j+GjATOp4Tsg4s8B4ruPBkjDEBnuhKdgqBPyiPQSyBjlhZgS0qqZ1jgVhjGVddyCMWDC6kBP+FjgZQaxKu6wLFQU10GvQXsWlWeBrQwqaeqqoClXjP+lIciyuYE0Yuj+mWZIACrI5Da15Arssq3bngAdpQZZYpcPlApHOoIKA/wVEraFCezdhZbbX6xkCW7M7Yg94uvPGtqzCmrBbsmtaAoInKICelkY5B5EECOWhdj9AR0TNRKtCbXevkluJ4l7la1alZdlCbhmXujh4wuluuXIMOYSrlD7LonOtCbvhh71KRy0iLQlOwukW8HTSnrkuKFedEYne0HW6sEho0bbBDKqEcJgReJEYws6922s+teNpywzrtqQjuW10zYfgOs0EL4eDXkPHdLf88UJdeB2WgE9ih0t9WAd4oQSfh+yVPmjgN+77fiAaqUZC8jyTa0DZtCQLJWvSZ+JCJF+JdkIYj2ctPiRJHPALPF4p5VphXc/AIlpCuCf/ivbkeW4otdXMFsRzIfq+mohuHVgBKnNooXBlULLLpr4LeCwPyLyIA1B94QhCJyDxS2Dw7m7QP3+JAmEgo2goe2YMyvgwmfVEEsNBH1dVQGf5BNpmxAd5EuaUhJzg+FF3vp813CzshkO33+Z0UUy+w7LgohaO5tjhd5UhrbXMFtwdeXx/9py6vlU66T98qp4a9HCubgAAAABJRU5ErkJggg==" alt="">GitHub <small>主仓库</small></button>
+      <button class="about-repo" data-action="about.open" data-key="gitee"><img src="data:image/x-icon;base64,AAABAAUAEBAAAAEAIAAoBQAAVgAAABgYAAABACAAaAsAAH4FAAAgIAAAAQAgACgUAADmEAAAMDAAAAEAIAAoLQAADiUAAEBAAAABACAAKFAAADZSAAAoAAAAEAAAACAAAAABACAAAAAAAAAFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABgA2ysUANqPEwDa1RQA2fMUANnzEwDa1RQA2o8YANsrAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKwD/BhUA2ZQTANr9EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDa/RUA2ZQrAP8GAAAAAAAAAAAAAAAAKwD/BhQA2b0TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADZvSsA/wYAAAAAAAAAABUA2ZQTANn/8vH8////////////////////////////9/f9/8nF9v9NP+L/EwDZ/xMA2f8VANmUAAAAABgA2ysTANr9EwDZ/////////////////////////////////////////////f3+/0w+4v8TANn/EwDa/RgA2ysUANqPEwDZ/xMA2f///////////3Vq6P87LN//Oyzf/zss3/9HOeH/vLf0///////GwvX/EwDZ/xMA2f8UANqPEwDa1RMA2f8TANn///////////9GOOH/EwDZ/x8O2/8nFtz/Jxbc/2pf5///////9vb9/xMA2f8TANn/EwDa1RQA2fMTANn/EwDZ////////////Rjjh/xMA2f/5+f7///////////////////////////8TANn/EwDZ/xQA2fMUANnzEwDZ/xMA2f///////////0Y44f8TANn/+fn+///////////////////////4+P3/EwDZ/xMA2f8UANnzEwDa1RMA2f8TANn/+vr+//////9SReP/EwDZ/x8O2/8nFtz/Jxbc/ycW3P8nFtz/Hw7b/xMA2f8TANn/EwDa1RQA2o8TANn/EwDZ/87L9///////xcH1/0o84f87LN//Oyzf/zss3/87LN//Oyzf/zEh3f8TANn/EwDZ/xQA2o8YANsrEwDa/RMA2f9XSuT////////////////////////////////////////////7+/7/EwDZ/xMA2v0YANsrAAAAABUA2ZQTANn/EwDZ/1ZJ4//MyPb/+Pj9////////////////////////////8vH8/xMA2f8VANmUAAAAAAAAAAArAP8GFADZvRMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANm9KwD/BgAAAAAAAAAAAAAAACsA/wYVANmUEwDa/RMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2v0VANmUKwD/BgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABgA2ysUANqPEwDa1RQA2fMUANnzEwDa1RQA2o8YANsrAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAoAAAAGAAAADAAAAABACAAAAAAAEALAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABsA2xwTANtrFADZthQA2dkUANnzFADZ8xQA2dkUANm2EwDbaxsA2xwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUAOIaFADZmxMA2vwTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2vwUANmbFADiGgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABQA204UANnyEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADZ8hQA204AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFQDabhMA2v0TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2v0VANpuAAAAAAAAAAAAAAAAAAAAAAAAAAAUANtOEwDa/TIi3v+Hfuv/iYDs/4mA7P+JgOz/iYDs/4mA7P+JgOz/iYDs/4mA7P93ben/Rjjh/xgG2f8TANn/EwDZ/xMA2f8TANr9FADbTgAAAAAAAAAAAAAAABQA4hoUANnyEwDZ/4d+6////////////////////////////////////////////////////////////9rY+f9DNOD/EwDZ/xMA2f8TANn/FADZ8hQA4hoAAAAAAAAAABQA2ZsTANn/EwDZ/4mA7P/////////////////////////////////////////////////////////////////6+v7/QjPg/xMA2f8TANn/EwDZ/xQA2ZsAAAAAGwDbHBMA2vwTANn/EwDZ/4mA7P/////////////////T0Pf/xsL1/8bC9f/GwvX/xsL1/8bC9f/Sz/f//f3+////////////1tP4/xYE2f8TANn/EwDZ/xMA2vwbANscEwDbaxMA2f8TANn/EwDZ/4mA7P///////////+De+v8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/TkDi//7+/v///////////0Q14P8TANn/EwDZ/xMA2f8TANtrFADZthMA2f8TANn/EwDZ/4mA7P///////////9jV+P8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/+Xj+v///////////3Vq6P8TANn/EwDZ/xMA2f8UANm2FADZ2RMA2f8TANn/EwDZ/4mA7P///////////9jV+P8TANn/EwDZ/0Ax4P+noPD/qKHw/6ih8P+oofD/sKry//z8/v///////////4h/6/8TANn/EwDZ/xMA2f8UANnZFADZ8xMA2f8TANn/EwDZ/4mA7P///////////9jV+P8TANn/EwDZ/4mA7P///////////////////////////////////////////4h/6/8TANn/EwDZ/xMA2f8UANnzFADZ8xMA2f8TANn/EwDZ/4mA7P///////////9jV+P8TANn/EwDZ/4mA7P///////////////////////////////////////////4h/6/8TANn/EwDZ/xMA2f8UANnzFADZ2RMA2f8TANn/EwDZ/4mA7P///////////9jV+P8TANn/EwDZ/0Ax4P+mn/D/qKHw/6ih8P+oofD/qKHw/6ih8P+oofD/pp/w/0Ax4P8TANn/EwDZ/xMA2f8UANnZFADZthMA2f8TANn/EwDZ/3xy6f///////////+Ti+v8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANm2EwDbaxMA2f8TANn/EwDZ/00/4v////////////////9lWeb/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANtrGwDbHBMA2vwTANn/EwDZ/xwK2v/l4/r/////////////////19T4/8bC9f/GwvX/xsL1/8bC9f/GwvX/xsL1/8bC9f/GwvX/xcH1/09B4v8TANn/EwDZ/xMA2vwbANscAAAAABQA2ZsTANn/EwDZ/xMA2f9RROP//v7+/////////////////////////////////////////////////////////////////4h/6/8TANn/EwDZ/xQA2ZsAAAAAAAAAABQA4hoUANnyEwDZ/xMA2f8TANn/UUPi/+Hf+v///////////////////////////////////////////////////////////4d+6/8TANn/FADZ8hQA4hoAAAAAAAAAAAAAAAAUANtOEwDa/RMA2f8TANn/EwDZ/xoI2v9KPOH/eG7p/4mA7P+JgOz/iYDs/4mA7P+JgOz/iYDs/4mA7P+JgOz/h37r/zEh3f8TANr9FADbTgAAAAAAAAAAAAAAAAAAAAAAAAAAFQDabhMA2v0TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2v0VANpuAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABQA204UANnyEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADZ8hQA204AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUAOIaFADZmxMA2vwTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2vwUANmbFADiGgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABsA2xwTANtrFADZthQA2dkUANnzFADZ8xQA2dkUANm2EwDbaxsA2xwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKAAAACAAAABAAAAAAQAgAAAAAAAAFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAArAP8GFgDbRxUA2ZUUANq/FADZ2RQA2fMUANnzFADZ2RQA2r8VANmVFgDbRysA/wYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVAN8YFADalhMA2vETANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDa8RQA2pYVAN8YAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAkANsHFADaghQA2fQTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2fQUANqCJADbBwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFQDfGBMA2scTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANrHFQDfGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABYA3i4TANrjEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANrjFwDdLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVAN8YEwDa4xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANrjFQDfGAAAAAAAAAAAAAAAAAAAAAAAAAAAJADbBxMA2scTANn/EwDZ/8rG9v/////////////////////////////////////////////////////////////////w7/z/y8f2/3506v8dC9r/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANrHJADbBwAAAAAAAAAAAAAAAAAAAAAUANqCEwDZ/xMA2f8TANn//////////////////////////////////////////////////////////////////////////////////////+bl+/9IOuH/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANqCAAAAAAAAAAAAAAAAFQDfGBQA2fQTANn/EwDZ/xMA2f////////////////////////////////////////////////////////////////////////////////////////////f3/f85Kt//EwDZ/xMA2f8TANn/EwDZ/xQA2fQVAN8YAAAAAAAAAAAUANqWEwDZ/xMA2f8TANn/EwDZ/////////////////////////////////////////////////////////////////////////////////////////////////83K9/8VA9n/EwDZ/xMA2f8TANn/EwDZ/xQA2pYAAAAAKwD/BhMA2vETANn/EwDZ/xMA2f8TANn//////////////////////9jV+P9pXuf/ZVnm/2VZ5v9lWeb/ZVnm/2VZ5v9lWeb/ZVnm/3pw6f/Oy/f//////////////////////3Rp6P8TANn/EwDZ/xMA2f8TANn/EwDa8SsA/wYWANtHEwDZ/xMA2f8TANn/EwDZ/xMA2f//////////////////////fnTq/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xcF2f/V0vj/////////////////xMD1/xMA2f8TANn/EwDZ/xMA2f8TANn/FgDbRxUA2ZUTANn/EwDZ/xMA2f8TANn/EwDZ//////////////////////97cen/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/42E7P/////////////////t7Pz/EwDZ/xMA2f8TANn/EwDZ/xMA2f8VANmVFADavxMA2f8TANn/EwDZ/xMA2f8TANn//////////////////////3tx6f8TANn/EwDZ/xMA2f8fDtv/Oyzf/zss3/87LN//Oyzf/zss3/8/MOD/trHz//////////////////////8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2r8UANnZEwDZ/xMA2f8TANn/EwDZ/xMA2f//////////////////////e3Hp/xMA2f8TANn/EwDZ/+bk+v///////////////////////////////////////////////////////////xMA2f8TANn/EwDZ/xMA2f8TANn/FADZ2RQA2fMTANn/EwDZ/xMA2f8TANn/EwDZ//////////////////////97cen/EwDZ/xMA2f8TANn/////////////////////////////////////////////////////////////////EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANnyFADZ8xMA2f8TANn/EwDZ/xMA2f8TANn//////////////////////3tx6f8TANn/EwDZ/xMA2f////////////////////////////////////////////////////////////////8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2fMUANnZEwDZ/xMA2f8TANn/EwDZ/xMA2f//////////////////////e3Hp/xMA2f8TANn/EwDZ/+bk+v//////////////////////////////////////////////////////5uT6/xMA2f8TANn/EwDZ/xMA2f8TANn/FADZ2RQA2r8TANn/EwDZ/xMA2f8TANn/EwDZ//////////////////////97cen/EwDZ/xMA2f8TANn/Hw7b/zss3/87LN//Oyzf/zss3/87LN//Oyzf/zss3/87LN//Oyzf/zss3/8fDtv/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANq/FQDZlRMA2f8TANn/EwDZ/xMA2f8TANn/8/P9/////////////////5GJ7f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xUA2ZUWANtHEwDZ/xMA2f8TANn/EwDZ/xMA2f/U0fj/////////////////5uT6/yMS2/8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FgDbRysA/wYTANrxEwDZ/xMA2f8TANn/EwDZ/4yD7P//////////////////////4+H6/4J46v9lWeb/ZVnm/2VZ5v9lWeb/ZVnm/2VZ5v9lWeb/ZVnm/2VZ5v9lWeb/ZVnm/2VZ5v88Ld//EwDZ/xMA2f8TANn/EwDZ/xMA2vErAP8GAAAAABQA2pYTANn/EwDZ/xMA2f8TANn/JhXc//Lx/P////////////////////////////////////////////////////////////////////////////////////////////Hw/P8TANn/EwDZ/xMA2f8TANn/FADalgAAAAAAAAAAFQDfGBQA2fQTANn/EwDZ/xMA2f8TANn/XVDk//39/v///////////////////////////////////////////////////////////////////////////////////////////xMA2f8TANn/EwDZ/xQA2fQVAN8YAAAAAAAAAAAAAAAAFADaghMA2f8TANn/EwDZ/xMA2f8TANn/TD7i/93b+f//////////////////////////////////////////////////////////////////////////////////////EwDZ/xMA2f8TANn/FADaggAAAAAAAAAAAAAAAAAAAAAkANsHEwDaxxMA2f8TANn/EwDZ/xMA2f8TANn/HAra/4N66//Oy/f/8fD8/////////////////////////////////////////////////////////////////8nF9v8TANn/EwDZ/xMA2sckANsHAAAAAAAAAAAAAAAAAAAAAAAAAAAVAN8YEwDa4xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANrjFQDfGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWAN4uEwDa4xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDa4xcA3S0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVAN8YEwDaxxMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2scVAN8YAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAkANsHFADaghQA2fQTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2fQUANqCJADbBwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFQDfGBQA2pYTANrxEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2vEUANqWFQDfGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACsA/wYWANtHFQDZlRQA2r8UANnZFADZ8xQA2fMUANnZFADavxUA2ZUWANtHKwD/BgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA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2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2vcTANtcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABMA21wTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDbXAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFwDaNxQA2vcTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADa9xcA2jcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcANkbFADZ5hMA2f8TANn/EwDZ/5CI7f/6+v7////////////////////////////////////////////////////////////////////////////////////////////6+v7/4uD6/8K+9f98cun/LR3d/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2eYcANkbAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFUA/wMUANnLEwDZ/xMA2f8TANn/EwDZ//r6/v//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////+fn+/5aO7v8hENv/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANnLVQD/AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABQA2mYTANn/EwDZ/xMA2f8TANn/EwDZ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////d2/n/Nibe/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADaZgAAAAAAAAAAAAAAAAAAAAAAAAAAGgDmChQA2eYTANn/EwDZ/xMA2f8TANn/EwDZ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////7u38/zUl3v8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADZ5hoA5goAAAAAAAAAAAAAAAAAAAAAFQDafBMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////9nW+P8eDNr/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xUA2nwAAAAAAAAAAAAAAAAeAOERFADZ8hMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////+Mg+z/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2fIeAOERAAAAAAAAAAAVANpgEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ///////////////////////////////////////Au/T/joXs/46F7P+Ohez/joXs/46F7P+Ohez/joXs/46F7P+Ohez/joXs/46F7P+Vje7/trHz//T0/f/////////////////////////////////09P3/JhXc/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8VANpgAAAAAAAAAAAUANmvEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////9TR+P8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/ysa3P/IxPb/////////////////////////////////cWbo/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANmvAAAAABwA4wkUANr1EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////7Cq8v8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8xId3/+fn+////////////////////////////uLPz/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANr1HADjCRQA204TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////7Cq8v8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/1NH4////////////////////////////3dv5/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADbThQA2o8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////7Cq8v8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/uLPz////////////////////////////9vb9/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADajxQA2bcTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////7Cq8v8TANn/EwDZ/xMA2f8TANn/EwDZ/xcF2f9LPeL/UELi/1BC4v9QQuL/UELi/1BC4v9QQuL/UELi/1BC4v9jV+X/7ez8/////////////////////////////////xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADZtxQA2tsTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////7Cq8v8TANn/EwDZ/xMA2f8TANn/EwDZ/8XB9f///////////////////////////////////////////////////////////////////////////////////////////xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADa2xMA2ewTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////7Cq8v8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////////////////////////////////////////////////////////////////////xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ7BMA2fkTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////7Cq8v8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////////////////////////////////////////////////////////////////////xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ+RMA2fkTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////7Cq8v8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////////////////////////////////////////////////////////////////////xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ+RMA2ewTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////7Cq8v8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////////////////////////////////////////////////////////////////////xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ7BQA2tsTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////7Cq8v8TANn/EwDZ/xMA2f8TANn/EwDZ/8XB9f//////////////////////////////////////////////////////////////////////////////////////xcH1/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADa2xQA2bcTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////7Cq8v8TANn/EwDZ/xMA2f8TANn/EwDZ/xcF2f9LPeL/UELi/1BC4v9QQuL/UELi/1BC4v9QQuL/UELi/1BC4v9QQuL/UELi/1BC4v9QQuL/UELi/1BC4v9LPeL/FgTZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADZtxQA2o8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ//39/v///////////////////////////7Sv8/8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADajxQA204TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/+jn+////////////////////////////93b+f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADbThwA4wkUANr1EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/83K9/////////////////////////////////9RROP/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANr1HADjCQAAAAAUANmvEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/46F7P/////////////////////////////////n5vv/Sjzh/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANmvAAAAAAAAAAAVANpgEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/z8w4P///////////////////////////////////////v7+/8XB9f+YkO7/joXs/46F7P+Ohez/joXs/46F7P+Ohez/joXs/46F7P+Ohez/joXs/46F7P+Ohez/joXs/46F7P+Ohez/joXs/46F7P+If+v/OCnf/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8VANpgAAAAAAAAAAAeAOERFADZ8hMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f+zrfL/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////3935/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2fIeAOERAAAAAAAAAAAAAAAAFQDafBMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8yIt7/8O/8/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xUA2nwAAAAAAAAAAAAAAAAAAAAAGgDmChQA2eYTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/UUTj//v7/v///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////xMA2f8TANn/EwDZ/xMA2f8TANn/FADZ5hoA5goAAAAAAAAAAAAAAAAAAAAAAAAAABQA2mYTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/1FD4v/t7Pz//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////xMA2f8TANn/EwDZ/xMA2f8TANn/FADaZgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFUA/wMUANnLEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8uHt3/qqTx//39/v//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////+vr+/xMA2f8TANn/EwDZ/xMA2f8UANnLVQD/AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcANkbFADZ5hMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/zcn3v+Deuv/xsL1/+Ti+v/6+v7////////////////////////////////////////////////////////////////////////////////////////////6+v7/j4ft/xMA2f8TANn/EwDZ/xQA2eYcANkbAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFwDaNxQA2vcTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADa9xcA2jcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABMA21wTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDbXAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATANtcFADa9xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2vcTANtcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFwDaNxQA2eYTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADZ5hcA2jcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABwA2RsUANnLEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANnLHADZGwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABVAP8DFADaZhQA2eYTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADZ5hQA2mZVAP8DAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABoA5goVANp8FADZ8hMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2fIVANp8GgDmCgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHgDhERUA2mAUANmvFADa9RMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2vUUANmvFQDaYB4A4REAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHADjCRQA204UANqPFADZtxQA2tsTANnsEwDZ+RMA2fkTANnsFADa2xQA2bcUANqPFADbThwA4wkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgAAABAAAAAgAAAAAEAIAAAAAAAAFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAYANsVFgDaUxQA234UANqlFADZyxMA2d8TANnsEwDZ+RMA2fkTANnsEwDZ3xQA2csUANqlFADbfhYA2lMYANsVAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFADcMxQA2Y0TANnSEwDa/hMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDa/hMA2dIUANmNFADcMwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABQA6w0UANlzEwDa1RMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANrVFADZcxQA6w0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIADfEBQA2YATANruEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANruFADZgCAA3xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AP8BFQDaYRQA2uoTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANrqFQDaYf8A/wEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAaAN0eFADZxBMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANnEGgDdHgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWANw7FADa6RMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2ukWANw7AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVANtiEwDZ+RMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ+RUA22IAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFUA/wMUANmOEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADZjlUA/wMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFUA/wMUANqxEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANqxVQD/AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAUANmOEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2Y4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVANtiEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FQDbYgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWANw7EwDZ+RMA2f8TANn/EwDZ/xMA2f9vZOf/8fD8/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////+3s/P/U0fj/uLPz/3Zs6f8rG93/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2fkWANw7AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAaAN0eFADa6RMA2f8TANn/EwDZ/xMA2f8TANn/8vH8/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////v7+/7249P89Lt//EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADa6RoA3R4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AP8BFADZxBMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////f3+/5+Y7/8aCNr/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANnE/wD/AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFQDaYRMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////zMj2/ygX3P8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xUA2mEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIADfEBQA2uoTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////g3vr/Jxbc/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANrqIADfEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABQA2YATANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8bC9f8XBdn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2YAAAAAAAAAAAAAAAAAAAAAAAAAAABQA6w0TANruEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////k4vt/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANruFADrDQAAAAAAAAAAAAAAAAAAAAAUANlzEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////n5/v8yIt7/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2XMAAAAAAAAAAAAAAAAAAAAAEwDa1RMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ//////////////////////////////////////////////////n5/v/BvfX/t7Lz/7ey8/+3svP/t7Lz/7ey8/+3svP/t7Lz/7ey8/+3svP/t7Lz/7ey8/+3svP/t7Lz/7ey8/+3svP/0M33//Ly/f//////////////////////////////////////////////////////q6Xx/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANrVAAAAAAAAAAAAAAAAFADcMxMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f////////////////////////////////////////////////9NP+L/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/XVDk/9/d+f////////////////////////////////////////////r6/v8hENv/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA3DMAAAAAAAAAABQA2Y0TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn////////////////////////////////////////////q6fv/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8lFNv/6+r7////////////////////////////////////////////Z1vm/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANmNAAAAAAAAAAATANnSEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ////////////////////////////////////////////5eP6/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/2tg5////////////////////////////////////////////6ym8f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ0gAAAAAYANsVEwDa/hMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f///////////////////////////////////////////+Xj+v8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8uHt3////////////////////////////////////////////Nyvf/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2v4YANsVFgDaUxMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn////////////////////////////////////////////l4/r/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwHZ//Pz/f//////////////////////////////////////5+b7/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FgDaUxQA234TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ////////////////////////////////////////////5eP6/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xUD2f/09P3///////////////////////////////////////39/v8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA234UANqlEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f///////////////////////////////////////////+Xj+v8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FgTZ/1ZJ4/9lWeb/ZVnm/2VZ5v9lWeb/ZVnm/2VZ5v9lWeb/ZVnm/2VZ5v9lWeb/ZVnm/2pf5/+spvH/////////////////////////////////////////////////EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANqlFADZyxMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn////////////////////////////////////////////l4/r/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/7Sv8////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADZyxMA2d8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ////////////////////////////////////////////5eP6/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f/8/P7///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2d8TANnsEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f///////////////////////////////////////////+Xj+v8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANnsEwDZ+RMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn////////////////////////////////////////////l4/r/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ+RMA2fkTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ////////////////////////////////////////////5eP6/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2fkTANnsEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f///////////////////////////////////////////+Xj+v8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANnsEwDZ3xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn////////////////////////////////////////////l4/r/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ//z8/v//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////+/v+/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ3xQA2csTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ////////////////////////////////////////////5eP6/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f+0r/P//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////7Su8v8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2csUANqlEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f///////////////////////////////////////////+Xj+v8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FgTZ/1ZJ4/9lWeb/ZVnm/2VZ5v9lWeb/ZVnm/2VZ5v9lWeb/ZVnm/2VZ5v9lWeb/ZVnm/2VZ5v9lWeb/ZVnm/2VZ5v9lWeb/ZVnm/2VZ5v9lWeb/ZVnm/1ZJ4/8WBNn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANqlFADbfhMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn////////////////////////////////////////////l4/r/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADbfhYA2lMTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ//X1/f//////////////////////////////////////9fX9/xUD2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xYA2lMYANsVEwDa/hMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f/c2vn///////////////////////////////////////////88Ld//EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2v4YANsVAAAAABMA2dITANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/xMD1////////////////////////////////////////////mpLu/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANnSAAAAAAAAAAAUANmNEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/42E7P////////////////////////////////////////////7+/v9WSeP/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADZjQAAAAAAAAAAFADcMxMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f9CM+D//////////////////////////////////////////////////Pz+/5CI7f8eDNr/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA3DMAAAAAAAAAAAAAAAATANrVEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/9za+f///////////////////////////////////////////////////////f3+/9nW+P+4s/P/t7Lz/7ey8/+3svP/t7Lz/7ey8/+3svP/t7Lz/7ey8/+3svP/t7Lz/7ey8/+3svP/t7Lz/7ey8/+3svP/t7Lz/7ey8/+3svP/t7Lz/7ey8/+3svP/t7Lz/7ey8/+oovH/Oyzf/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2tUAAAAAAAAAAAAAAAAAAAAAFADZcxMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f9gVOX//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////9vZ+f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANlzAAAAAAAAAAAAAAAAAAAAABQA6w0TANruEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/8nF9v/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////+/v7/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANruFADrDQAAAAAAAAAAAAAAAAAAAAAAAAAAFADZgBMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8vH93/6un7/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////v7+/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADZgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAA3xAUANrqEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/0c54f/39/3///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////7+/v8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/FADa6iAA3xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFQDaYRMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/Rjjh/+fm+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////+/v7/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xUA2mEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP8A/wEUANnEEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8rGtz/wLz1/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////v7+/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2cT/AP8BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGgDdHhQA2ukTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f9TRuP/z8z3//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////Hw/P8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2ukaAN0eAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWANw7EwDZ+RMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f83J97/f3Xq/7y39P/X1Pj/7u38//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////Hw/P9uY+f/EwDZ/xMA2f8TANn/EwDZ/xMA2fkWANw7AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABUA22ITANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8VANtiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFADZjhMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANmOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFUA/wMUANqxEwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANqxVQD/AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVQD/AxQA2Y4TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8UANmOVQD/AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFQDbYhMA2fkTANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2fkVANtiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWANw7FADa6RMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xMA2f8TANn/EwDZ/xQA2ukWANw7AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABoA3R4UANnEEwDZ/xMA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AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==" alt="">Gitee</button>
+      <button class="about-repo" data-action="about.open" data-key="gitcode"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAMAAADVRocKAAAAPFBMVEUAAADbIEDaID7aID/bID7fIEDaID7bIEDaID7aID7bID7cIEDbID3aID/aID/aID/YID3aID7dID7aID5zWHPKAAAAE3RSTlMAIN+/7xCfQGCAkDBwz69QcM9vGOdDSAAAArBJREFUaN7tmdtS7SAMhoEknArtUt7/XbfjdmbrsiQE2gtn+905o3+aIwHN/4d9w9yBPYqvrn3gYE+BrhMv3rUTqj+uUE/Q+qAPS+oUoUm4aKflE7YR0Ns1eRlM+owfrmlwUZlaaFp2TZxesenBx3D0c5vD01h4apul0oi+a/Pssv6GbYV4s36rUnywLRKk+K/C1ipp9fP2vVQ5A14nD9YY1Bh41U2f92i/fHOKScBzTXMBg9hxmjnknvXIhK9HJTr3/rPby2Y+KM8G+iMvnv5qSFBbwzfN80M+DKfAujMDMvA1MVZRQduQgTCYAdvpSZn0KUlR1QLRKC2A5Up03oCx0QP4wuYs8mNrnbOeshfqh7NRoBXRTjn/0yN0qQPpZgcM3OyAuduB7W4HDnUXU0zewwc+pxI2UuXYserntzaEXMJom/nZiw/ukS8iOUJ14q7z0p4hNpyyCWlQAD9UZJLwR1moaJmd2D57SFNLBlgPwoQHXBTc+MJCOGzhYAxYuSllHPX7wDDkYQup38nC+85ehwKF/Y8iI0HhKMkDsG0R+nu1+hlvC2XvF9LWrSKdId+byaRZGjUF0J12WSHKdYntWa4XLXC2O2Homv3HdgdAuiYJ/V7GSQMvPZWwVkedegdmSCJdsCE+OtmZrtRXZiCQ+oYm3/OA341w0+o79hNt4y3o9Z18kDwU+gE7w5o9bTMp8itun4XZ0fQv3WjZKv4HBMVLtBBeizP/4Qj7+PNpaR2ghN4jxflHodWvJJA/XWPIHiUD6h+Ya5NA5xw2gSx2y/L79a0WnJU6fl2ft7Cuf6cFZ9WNr9eXSbP6MDod41yYknqR1b73M6w7kUm9B2pMQJj6Z7hTyuuJIKvjHswCNlf+4wuZVWz050ZcjmQugkJJO1SHf88E8DluZH75CfwBt54WqcTQWY8AAAAASUVORK5CYII=" alt="">GitCode</button>
+    </div>
+  </section>
   <div class="about-foot">MIT License · © 2026 RainCandy Technology</div>
 </div>
 
@@ -7166,6 +7240,55 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
       </div>
     </div>
   </div>
+
+  <dialog id="pcs2Dialog" aria-labelledby="pcs2Title" aria-describedby="pcs2Intro">
+    <header>
+      <img width="56" height="56" alt="">
+      <div><h2 id="pcs2Title">PCS2</h2><span>PascalConsole 2.0</span></div>
+      <button type="button" class="pcs-close" aria-label="关闭推荐工具" autofocus>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <p id="pcs2Intro">面向 P102、P104、P106 等 NVIDIA Pascal 矿卡，可检测 PCIe 链路、查看解锁状态，实时监测温度、功耗和频率。部分型号支持链路解锁。</p>
+    <section aria-label="网盘下载">
+      <div class="pcs-heading"><h3>选择下载源</h3><span>在默认浏览器中打开</span></div>
+      <div id="pcs2List"></div>
+      <template id="pcs2Source">
+        <div class="pcs-source">
+          <svg class="pcs-cloud" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18H6a4.5 4.5 0 0 1-.5-9 6.6 6.6 0 0 1 12.9 1A4 4 0 0 1 18 18h-1M12 11v9m-3-3 3 3 3-3"/></svg>
+          <strong></strong>
+          <span class="pcs-password">提取码 <code></code></span>
+          <button type="button" class="pcs-copy">复制</button>
+          <button type="button" class="pcs-open">打开<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 18 12-12M7 6h11v11"/></svg></button>
+        </div>
+      </template>
+    </section>
+    <p id="pcs2Hint" role="status">蓝奏云需手动输入提取码，建议先复制。</p>
+  </dialog>
+
+  <dialog id="releaseDialog" aria-labelledby="releaseTitle" aria-describedby="releaseHint">
+    <header>
+      <div class="release-mark" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M10 20 20 10 30 20M20 11v18M9 28v3h22v-3"/></svg></div>
+      <div>
+        <div class="release-version" id="releaseVersion"></div>
+        <h2 id="releaseTitle">发现新版本</h2>
+      </div>
+    </header>
+    <div class="release-body">
+      <div id="releaseMeta"></div>
+      <div class="release-notes" id="releaseNotes"></div>
+      <div id="releaseProgress" hidden>
+        <progress max="100" aria-label="更新下载进度"></progress>
+        <div><span id="releaseBytes"></span><strong id="releasePercent"></strong></div>
+      </div>
+      <p id="releaseHint" role="status"></p>
+    </div>
+    <footer>
+      <button class="release-route" id="releaseRoute">切换线路</button>
+      <button class="btn btn-secondary" id="releaseLater" autofocus>稍后提醒</button>
+      <button class="btn btn-primary" id="releaseGo">更新并重启</button>
+    </footer>
+  </dialog>
 
   <!-- FLOATING TOAST STACK -->
   <div class="toast-stack" id="toastStack"></div>
@@ -7268,8 +7391,6 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
         logsStatus: 'ready',
         logsError: null,
 
-        updateStatus: 'loading',
-        updateError: null,
         updateState: null,
 
         /* settings.state 原样缓存：事件可能早于用户打开更新页到达，
@@ -7462,7 +7583,7 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
                   }
                 } catch (e) { }
                 try {
-                  if(action==='unlock.install40'||action==='unlock.remove40')
+                  if(action==='unlock.install40'||action==='unlock.remove40'||action==='update.apply'||action==='settings.save')
                     resolve({ok:false,error:{code:'TIMEOUT',message:'操作结果未知，请核对状态。'}});
                   showToast('结果未知：' + action + ' 长时间无响应，请关闭软件后重新打开确认实际状态', 'error');
                 } catch (e) { }
@@ -7476,7 +7597,7 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
                 triggerBtn.disabled = false;
               }
             } catch (e) { }
-            try { showToast('命令超时未响应：' + action + '，请重试', 'error'); } catch (e) { }
+            if (action !== 'update.check') try { showToast('命令超时未响应：' + action + '，请重试', 'error'); } catch (e) { }
             try { resolve({ ok: false, data: null, error: { code: 'TIMEOUT', message: '命令超时' } }); } catch (e) { }
           }, action === 'update.check' ? 65000 : retrySafe ? 15000 : 600000);
           if (hasHost) {
@@ -7526,7 +7647,6 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
             }
             handleCommandResponse(pending.action, msg.payload || {}, pending.resolve);
             if (pending.action.startsWith('unlock.') && pending.action !== 'unlock.query40') { resetLatch(); renderUnlockPage(); }
-            if (pending.action.startsWith('update.')) renderUpdatePage();
           } else {
             handleCommandResponse(msg.action, msg.payload || {}, null);
           }
@@ -7534,7 +7654,11 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
       }
 
       function handleCommandResponse(action, resPayload, resolve) {
-        // 命令有结果就撤掉顶部忙碌条，避免它一直挂在上面
+        // 后台检查的回执不应清掉前台任务的进度。
+        if (action?.startsWith('update.')) {
+          if (resolve) resolve(resPayload);
+          return;
+        }
         try {
           const bar0 = document.getElementById('globalBusyBar');
           if (bar0) bar0.classList.remove('active');
@@ -7587,7 +7711,6 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
           else if (action.startsWith('dual.')) { state.dualStatus = 'error'; state.dualError = err; renderDualPage(); }
           else if (action.startsWith('snapshot.') || action.startsWith('factory.')) { state.maintenanceStatus = 'error'; state.maintenanceError = err; renderMaintenancePage(); }
           else if (action.startsWith('logs.')) { state.logsStatus = 'error'; state.logsError = err; renderLogsPage(); }
-          else if (action.startsWith('update.')) { state.updateStatus = 'error'; state.updateError = err; renderUpdatePage(); }
         } else if (ok) {
           const data = resPayload.data || {};
           if (action === 'dialog.browse' && data.path && state.lastBrowseTargetId) {
@@ -7631,22 +7754,7 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
         const detail = prg.detail ? ' (' + prg.detail + ')' : '';
 
         if (action && action.startsWith('update.')) {
-          const wrap = document.getElementById('updateProgressWrap');
-          const stageEl = document.getElementById('updateProgressStage');
-          const pctEl = document.getElementById('updateProgressPercent');
-          const fillEl = document.getElementById('updateProgressFill');
-          if (wrap) wrap.classList.add('active');
-          if (stageEl) stageEl.textContent = stage + detail;
-          if (fillEl) {
-            if (percent === -1) {
-              fillEl.classList.add('indeterminate');
-              if (pctEl) pctEl.textContent = '进行中';
-            } else {
-              fillEl.classList.remove('indeterminate');
-              fillEl.style.width = Math.max(0, Math.min(100, percent)) + '%';
-              if (pctEl) pctEl.textContent = Math.round(percent) + '%';
-            }
-          }
+          if (flow.phase === 'downloading' && pendingCmds.get(id)?.action === 'update.download') renderDownload(prg);
         } else {
           /* 页面里并不存在 #dlssProgressWrap（10 个页面都没有这个 id），
              原来的写法把所有非 update 的进度都写进了 null——
@@ -7794,9 +7902,12 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
             // 版本号由宿主推送，不在页面里写死
             const verEl0 = document.getElementById('titlebarVersionBadge');
             state.preview = payload.preview === true;
+            state.appVersion = payload.version;
+            scheduleUpdate();
+            if (payload.pcs2) renderPcs2(payload.pcs2);
             if (verEl0 && payload.version) verEl0.textContent = 'v' + payload.version + (state.preview ? ' · 只读预览' : '');
             renderUnlockPage();
-            if (state.preview) renderUpdatePage();
+            renderUpdatePage();
             break;
           }
           case 'settings.state':
@@ -7807,8 +7918,6 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
             break;
           case 'update.state':
             state.updateState = payload;
-            state.updateStatus = 'ready';
-            state.updateError = null;
             if (payload && payload.currentVersion) {
               const verEl = document.getElementById('titlebarVersionBadge');
               if (verEl) verEl.textContent = 'v' + payload.currentVersion + (state.preview ? ' · 只读预览' : '');
@@ -8837,75 +8946,236 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
         }
       }
 
-      // 10. UPDATE PAGE RENDERER (STRICT verified GATE + 3-STAGE PIPELINE)
-      function beginDownload(target) {
-        document.getElementById('cancelDownload').hidden = false;
-        sendCmd('update.download', {}, target).finally(() => {
-          document.getElementById('cancelDownload').hidden = true;
-          document.getElementById('updateProgressWrap').classList.remove('active');
-          renderUpdatePage();
-        });
+      // 更新流程共用桌面端的签名清单和已校验包。自动检查永远不会自行下载或退出。
+      const updateEl = id => document.getElementById(id);
+      const releaseDialog = updateEl('releaseDialog');
+      const platforms = { github:'GitHub', gitee:'Gitee', gitcode:'GitCode', auto:'自动选线' };
+      const flow = { phase:'idle', checked:false, scheduled:false, prompted:'', error:'', cancelled:false };
+      function canInstall(u) {
+        return !state.preview && u?.hasUpdate === true && u.signed === true && !!u.latestVersion && !!u.sha256;
       }
-      function renderUpdatePage() {
-        renderStateBanner('updateStateBanner', state.updateStatus, state.updateError, 'update.check');
-
+      function releaseText(raw) {
+        // 发行说明来自网络，只渲染纯文本。完整的摘要在校验详情中展示。
+        return (raw || '').replace(/\r/g, '').split('\n')
+          .filter(s => !/^(##\s+90HX Studio|EXE SHA-256\s|下载 HX-Toolbox-v)/i.test(s.trim()))
+          .map(s => s.replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g,'$1').replace(/\*\*|\x60/g,'')
+            .replace(/^#+\s+/, '').replace(/^[-*]\s+/, '•  '))
+          .join('\n').replace(/\n{3,}/g, '\n\n').trim();
+      }
+      function megabytes(n) { return (n/1048576).toFixed(1) + ' MB'; }
+      function offerWhenIdle(version) {
         const u = state.updateState;
-        const applyBtn = document.getElementById('btnUpdateApply');
-        if (!u) {
-          if (applyBtn) applyBtn.disabled = true;
+        if (!canInstall(u) || version !== u.latestVersion || flow.prompted === version) return;
+        if (flow.phase !== 'idle' || state.safetyCoverOpen || motionPaused || isWindowMinimized || isPageHidden ||
+            document.querySelector('dialog[open], #actionModal.open, .hx-select-menu.is-open, #globalBusyBar.active') ||
+            document.activeElement?.matches('input,textarea,[contenteditable=true]') ||
+            [...pendingCmds.values()].some(x => /^(unlock|factory|dlss|spoof|overlay|dual|snapshot|power)\./.test(x.action))) {
+          setTimeout(() => offerWhenIdle(version), 800);
           return;
         }
-
-        const hasUpBadge = document.getElementById('updateHasUpdateBadge');
-        const curVer = document.getElementById('updateCurrentVerText');
-        const latVer = document.getElementById('updateLatestVerText');
-        const assetTxt = document.getElementById('updateAssetNameText');
-        const shaTxt = document.getElementById('updateSha256Text');
-        const verTxt = document.getElementById('updateVerifiedText');
-        const notesBox = document.getElementById('updateReleaseNotesBox');
-
-        // 3-Stage Verification Pipeline Nodes
-        const nDl = document.getElementById('updateNodeDownload');
-        const nAssetTitle = document.getElementById('updateNodeAssetTitle');
-        const nAssetSub = document.getElementById('updateNodeAssetSub');
-        const arrVer = document.getElementById('updateArrowVerify');
-        const nVer = document.getElementById('updateNodeVerify');
-        const nVerSub = document.getElementById('updateNodeVerifySub');
-
-        const isVerified = u.verified === true && u.signed;
-        const status = !u.checkedAt ? '尚未检查' : u.hasUpdate ? '有新版本' :
-          u.fromMirror ? '镜像未发现新版' : u.latestVersion === u.currentVersion ? '已是最新' : '本机版本较新';
-        document.getElementById('manifestStatus').textContent = u.signed ? '签名有效' : u.checkedAt ? '仅查询版本' : status;
-        document.getElementById('manifestIcon').classList.toggle('active', !!u.signed);
-        document.getElementById('feedInfo').textContent = u.checkedAt ? '检查时间 ' + u.checkedAt + ' · 来源 ' + u.origin +
-          (u.fromMirror ? ' · 主仓库暂不可达，镜像可能有延迟' : '') + (u.source ? ' · 下载线路 ' + u.source : '') : '';
-        const dl = document.getElementById('btnUpdateDownload');
-        dl.disabled = state.preview || !u.hasUpdate || !u.signed || dl.classList.contains('is-loading');
-        if (nDl) nDl.className = 'node-icon ' + (isVerified ? 'active' : '');
-        if (nAssetTitle) nAssetTitle.textContent = u.assetName || '安装包';
-        if (nAssetSub) nAssetSub.textContent = isVerified ? '已下载' : status;
-        if (arrVer) arrVer.classList.toggle('active', !!isVerified);
-        if (nVer) nVer.className = 'node-icon ' + (isVerified ? 'active' : '');
-        if (nVerSub) nVerSub.textContent = isVerified ? '已通过' : '待校验';
-        if (hasUpBadge) {
-          hasUpBadge.className = 'tag ' + (u.hasUpdate ? 'warning' : '');
-          hasUpBadge.textContent = status;
+        flow.prompted = version;
+        renderUpdatePage();
+        releaseDialog.showModal();
+      }
+      function scheduleUpdate() {
+        if (flow.scheduled || !hasHost || state.preview) return;
+        flow.scheduled = true;
+        setTimeout(function start() {
+          if (state.preview || flow.checked) return;
+          if (flow.phase !== 'idle') { setTimeout(start, 800); return; }
+          checkRelease();
+        }, 4500);
+      }
+      async function checkRelease() {
+        if (flow.phase !== 'idle' || releaseDialog.open) return;
+        closeAllHxSelects();
+        flow.checked = true;
+        flow.phase = 'checking';
+        flow.error = '';
+        renderUpdatePage();
+        const result = await sendCmd('update.check', {});
+        flow.phase = 'idle';
+        if (!result.ok) flow.error = result.error?.message || '连接更新源超时，请稍后重试。';
+        renderUpdatePage();
+        if (result.ok && canInstall(state.updateState)) offerWhenIdle(state.updateState.latestVersion);
+      }
+      function renderDownload(prg) {
+        const total = prg.totalBytes || state.updateState?.size || 0;
+        const received = prg.readBytes || 0;
+        const pct = total ? Math.min(100, Math.round(received * 100 / total)) : prg.percent;
+        const progress = updateEl('releaseProgress').querySelector('progress');
+        if (pct >= 0) progress.value = pct;
+        else progress.removeAttribute('value');
+        updateEl('releasePercent').textContent = pct >= 0 ? pct + '%' : '';
+        updateEl('releaseBytes').textContent = megabytes(received) + (total ? ' / ' + megabytes(total) : '');
+        if (received && received === total && !flow.cancelled) updateEl('releaseTitle').textContent = '正在校验安装包';
+      }
+      async function installRelease() {
+        const u = state.updateState;
+        if (flow.phase !== 'idle' || !canInstall(u)) return;
+        const target = { version:u.latestVersion, sha256:u.sha256 };
+        flow.prompted = target.version;
+        flow.cancelled = false;
+        flow.error = '';
+        flow.phase = u.verified ? 'applying' : 'downloading';
+        renderDownload({percent:0});
+        renderUpdatePage();
+        if (!releaseDialog.open) releaseDialog.showModal();
+        try {
+          if (!u.verified) {
+            const result = await sendCmd('update.download', target);
+            if (flow.cancelled || result.error?.code === 'CANCELLED') { releaseDialog.close(); return; }
+            if (!result.ok) throw Error(result.error?.message || '未能下载更新，请切换线路后重试。');
+          }
+          const current = state.updateState;
+          if (!canInstall(current) || !current.verified || current.latestVersion !== target.version || current.sha256 !== target.sha256)
+            throw Error('未收到匹配的安装包校验结果，请重新检查更新。');
+          flow.phase = 'applying';
+          renderUpdatePage();
+          const result = await sendCmd('update.apply', target);
+          if (!result.ok || !result.data?.restarting) throw Error(result.error?.message || '未能启动安装，请重试。');
+          flow.phase = 'restarting';
+        } catch (e) {
+          flow.error = e.message;
+        } finally {
+          if (flow.phase !== 'restarting') flow.phase = 'idle';
+          renderUpdatePage();
         }
-        if (curVer) curVer.textContent = valOrUnknown(u.currentVersion);
-        if (latVer) latVer.textContent = valOrUnknown(u.latestVersion);
-        if (assetTxt) assetTxt.textContent = valOrUnknown(u.assetName);
-        if (shaTxt) shaTxt.textContent = valOrUnknown(u.sha256);
-
-        if (applyBtn) applyBtn.disabled = state.preview || !isVerified || applyBtn.classList.contains('is-loading');
-        if (verTxt) verTxt.textContent = isVerified ? '签名及哈希已通过' : '尚未校验安装包';
-        if (notesBox) {
-          notesBox.textContent = valOrUnknown(u.releaseNotes);
+      }
+      updateEl('btnUpdateApply').addEventListener('click', installRelease);
+      updateEl('releaseGo').addEventListener('click', installRelease);
+      updateEl('releaseLater').addEventListener('click', () => {
+        if (flow.phase === 'idle') releaseDialog.close();
+        else if (flow.phase === 'downloading' && !flow.cancelled) {
+          flow.cancelled = true;
+          renderUpdatePage();
+          sendCmd('update.cancel', {});
         }
+      });
+      releaseDialog.addEventListener('cancel', e => { if (flow.phase !== 'idle') e.preventDefault(); });
+      updateEl('releaseRoute').addEventListener('click', () => {
+        releaseDialog.close();
+        switchPage('update');
+        document.querySelector('#sourceWrap .hx-select-trigger')?.focus();
+      });
+      updateEl('cfgUpdateSource').addEventListener('change', async e => {
+        if (flow.phase !== 'idle') { applySettingsState(); return; }
+        flow.phase = 'saving';
+        renderUpdatePage();
+        const result = await sendCmd('settings.save', {updateSource:e.target.value});
+        if (!result.ok) applySettingsState();
+        flow.phase = 'idle';
+        renderUpdatePage();
+      });
+      function renderUpdatePage() {
+        const u = state.updateState || {};
+        const busy = flow.phase !== 'idle';
+        const checking = flow.phase === 'checking';
+        const downloading = flow.phase === 'downloading';
+        const installing = flow.phase === 'applying' || flow.phase === 'restarting';
+        const ready = canInstall(u);
+        const cur = u.currentVersion || state.appVersion;
+        const latest = u.latestVersion;
+        const route = platforms[state.settingsState?.updateSource || 'auto'];
+        const notes = releaseText(u.releaseNotes);
+        const checkTime = u.checkedAt ? [u.checkedAt, platforms[u.origin], u.fromMirror ? '镜像可能有延迟' : ''].filter(Boolean).join(' · ') : '';
+        updateEl('updateCurrentVerText').textContent = cur ? 'v' + cur : '';
+        updateEl('updateHasUpdateBadge').textContent = checking ? '正在检查更新…' :
+          flow.error && !ready ? '检查未完成' : !u.checkedAt ? (state.preview ? '只读预览' : '尚未检查') :
+          u.hasUpdate ? '发现新版本 v' + latest : u.fromMirror ? '镜像未发现新版' :
+          latest === cur ? '已是最新版本' : '本机版本较新';
+        updateEl('feedInfo').textContent = checking ? '正在获取版本信息，你可以继续使用工具箱。' :
+          flow.error || (state.preview ? '预览版仅支持检查版本。' : u.hasUpdate && !ready ? '清单签名无效或已过期，已停止更新。' :
+          ready ? (u.verified ? '安装包已校验' : '清单签名有效') + ' · 安装后将重启工具箱' :
+          checkTime || '启动后自动检查，发现新版本时提醒你。');
+        updateEl('btnUpdateCheck').disabled = busy;
+        updateEl('btnUpdateCheck').textContent = checking ? '检查中…' : '重新检查';
+        updateEl('btnUpdateApply').hidden = !ready;
+        updateEl('btnUpdateApply').disabled = !ready || busy;
+        updateEl('btnUpdateApply').textContent = u.verified ? '安装并重启' : '更新并重启';
+        updateEl('releaseDot').hidden = !ready;
+        updateEl('sourceWrap').inert = busy;
+        updateEl('updateLatestVerText').textContent = latest ? 'v' + latest : '';
+        updateEl('updateReleaseNotesBox').textContent = notes || (checking ? '正在获取版本说明…' : '暂无版本说明。');
+        updateEl('releaseDetails').hidden = !u.assetName;
+        updateEl('manifestStatus').textContent = [u.assetName, u.signed ? '清单签名有效' : '仅查询版本',
+          u.verified ? '安装包已校验' : '', checkTime].filter(Boolean).join(' · ');
+        updateEl('updateSha256Text').textContent = u.sha256 ? 'SHA-256  ' + u.sha256 : '';
+        updateEl('releaseVersion').textContent = '90HX Studio  ·  当前版本 v' + cur;
+        updateEl('releaseTitle').textContent = downloading ? (flow.cancelled ? '正在取消…' : '正在下载更新') :
+          installing ? (flow.phase === 'restarting' ? '正在重启工具箱' : '正在准备安装') :
+          flow.error ? '更新未完成' : '发现新版本 v' + latest;
+        updateEl('releaseMeta').textContent = [u.verified ? '安装包已校验' : '清单签名有效',
+          u.size ? megabytes(u.size) : '', u.verified && u.source ? platforms[u.source] : route].filter(Boolean).join('  ·  ');
+        const content = notes || '此版本未提供更新说明。';
+        if (updateEl('releaseNotes').textContent !== content) {
+          updateEl('releaseNotes').textContent = content;
+          updateEl('releaseNotes').scrollTop = 0;
+        }
+        updateEl('releaseProgress').hidden = !downloading;
+        updateEl('releaseHint').textContent = flow.error || (installing ? '请保持窗口打开，工具箱即将重启。' :
+          downloading ? '下载完成后将自动校验并重启工具箱。' : '更新会备份当前版本并重启工具箱，不会重启电脑。');
+        updateEl('releaseHint').classList.toggle('failed', !!flow.error);
+        updateEl('releaseRoute').hidden = busy || !!u.verified;
+        updateEl('releaseLater').disabled = downloading && flow.cancelled;
+        updateEl('releaseLater').hidden = installing;
+        updateEl('releaseLater').textContent = downloading ? '取消下载' : '稍后';
+        updateEl('releaseGo').hidden = busy;
+        updateEl('releaseGo').disabled = busy || !ready;
+        updateEl('releaseGo').textContent = flow.error ? '重试更新' : u.verified ? '安装并重启' : '更新并重启';
       }
 
       /* =======================================================================
          SECTION 6: MODAL, NAVIGATION, KEYBOARD & EVENT DELEGATION
          ======================================================================= */
+      const pcsDialog = document.getElementById('pcs2Dialog');
+      const pcsLaunch = document.getElementById('pcs2Launch');
+      const pcsHint = document.getElementById('pcs2Hint');
+      const pcsDefaultHint = pcsHint.textContent;
+      pcsLaunch.addEventListener('click', () => {
+        pcsHint.textContent = pcsDefaultHint;
+        pcsDialog.querySelector('header img').src = pcsLaunch.querySelector('img').src;
+        pcsDialog.showModal();
+      });
+      pcsDialog.querySelector('.pcs-close').addEventListener('click', () => pcsDialog.close());
+      pcsDialog.addEventListener('click', e => {
+        if (e.target !== pcsDialog) return;
+        const r = pcsDialog.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) pcsDialog.close();
+      });
+      function renderPcs2(sources) {
+        const list = document.getElementById('pcs2List');
+        const template = document.getElementById('pcs2Source');
+        list.replaceChildren();
+        for (const { key, name, code } of sources) {
+          const row = template.content.firstElementChild.cloneNode(true);
+          row.dataset.source = key;
+          row.querySelector('strong').textContent = name;
+          const value = row.querySelector('code');
+          value.textContent = code;
+          const copy = row.querySelector('.pcs-copy');
+          copy.setAttribute('aria-label', '复制' + name + '提取码');
+          copy.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(code);
+              pcsHint.textContent = '已复制' + name + '提取码 ' + code;
+            } catch {
+              const selection = window.getSelection();
+              selection.selectAllChildren(value);
+              pcsHint.textContent = '请按 Ctrl+C 复制选中的提取码。';
+            }
+          });
+          const open = row.querySelector('.pcs-open');
+          open.setAttribute('aria-label', '打开' + name);
+          open.addEventListener('click', async () => {
+            const response = await sendCmd('about.open', { key }, open);
+            if (!response.ok) pcsHint.textContent = name + '打开失败，请检查默认浏览器。';
+          });
+          list.appendChild(row);
+        }
+        pcsLaunch.hidden = !sources.length;
+      }
+
       function renderAbout(data) {
         document.getElementById('aboutVersion').textContent = 'v' + data.version;
         for (const id of ['authorFace', 'groupFace4', 'groupFace5']) {
@@ -8916,9 +9186,10 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
           img.onerror = () => { img.hidden = true; };
           img.src = data[id];
         }
-        document.getElementById('aboutRepos').innerHTML = data.repos.map(repo =>
-          '<div class="about-repo"><strong>' + escapeHtml(repo.name) + '</strong><span>' + escapeHtml(repo.url) +
-          '</span><button class="btn btn-secondary" data-action="about.open" data-key="' + escapeHtml(repo.key) + '">打开 ↗</button></div>').join('');
+        for (const link of document.querySelectorAll('#aboutRepos .about-repo')) {
+          const repo = data.repos.find(item => item.key === link.dataset.key);
+          if (repo) link.dataset.tip = repo.url;
+        }
       }
       function resumeAnimations() {
         if (isPageHidden || motionPaused || isWindowMinimized) return;
@@ -9456,19 +9727,9 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
               sendCmd(pc.action, pc.payload, pc.triggerBtn);
             }
             break;
-          case 'settings.save':
-            sendCmd(action, {updateSource: document.getElementById('cfgUpdateSource').value},target);
+          case 'update.check':
+            checkRelease();
             break;
-          case 'update.cancel':
-            sendCmd(action, {},target);
-            break;
-          case 'update.download': {
-            const value = document.getElementById('cfgUpdateSource').value;
-            if (value !== state.settingsState?.updateSource) {
-              sendCmd('settings.save', {updateSource:value},target).then(r => { if(r.ok) beginDownload(target); });
-            } else beginDownload(target);
-            break;
-          }
           case 'device.refresh':
           case 'unlock.scan':
           case 'power.disable':
@@ -9495,8 +9756,6 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
             openDangerConfirmModal('factory.reset', target);
             break;
           case 'logs.export':
-          case 'update.check':
-          case 'update.apply':
           case 'window.min':
           case 'window.max':
           case 'window.close':
@@ -9653,6 +9912,7 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
 
       // Keyboard Shortcuts (Section 6.4: Esc closes modal, Ctrl+F focuses log search, Enter on role="button")
       document.addEventListener('keydown', (e) => {
+        if (pcsDialog.open || releaseDialog.open) return;
         if (e.key === 'Escape') {
           /* Esc 只是收起弹窗，不丢已输入的内容（见 closeDangerModal 的 reason） */
           closeDangerModal('escape');
@@ -10267,8 +10527,8 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
       (function initHxTooltip() {
         let tipEl = null;
 
-        // 右上角窗口三键走自绘浮层；其它地方只保留含中文的说明文案（见 convert）
-        const TIP_ALLOWED = '.window-dots';
+        // 窗口按钮和仓库地址允许纯英文悬浮提示。
+        const TIP_ALLOWED = '.window-dots, #aboutRepos .about-repo';
 
         function allowed(el) {
           return !!(el && el.closest && el.closest(TIP_ALLOWED));

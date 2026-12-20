@@ -1,5 +1,5 @@
 ﻿# 本地 WPF + WebView2 集成测试，使用隔离的测试目录。
-param([switch]$Full)
+param([switch]$Full,[switch]$Online)
 $ErrorActionPreference='Stop'
 $work=Join-Path $PSScriptRoot '.artifacts'
 [void][IO.Directory]::CreateDirectory($work)
@@ -10,6 +10,8 @@ $refs=@('WindowsBase','PresentationCore','PresentationFramework','System.Xaml') 
 }
 & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /warnaserror+ "/out:$out" @refs "$PSScriptRoot\DesktopSmoke.cs"
 if($LASTEXITCODE){throw '编译宿主测试失败'}
-if ($Full) { & $out "$PSScriptRoot\..\..\90HX Studio.exe" full }
+$flags=@()
+if($Online){$flags+='--online'}
+if ($Full) { & $out "$PSScriptRoot\..\..\90HX Studio.exe" full @flags }
 else { & $out "$PSScriptRoot\..\..\90HX Studio 预览版.exe" preview }
 if($LASTEXITCODE){throw "宿主测试未通过，退出码 $LASTEXITCODE"}

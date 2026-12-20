@@ -10,11 +10,15 @@ NVIDIA CMP 全系矿卡（30HX / 40HX / 50HX / 70HX / 90HX / 170HX）的一体�
 
 ---
 
-## v7.1.0 正式版
+## v7.1.1 正式版
 
-[下载 Windows x64 版](https://github.com/1922708082/90HX-Studio/releases/download/v7.1.0/HX-Toolbox-v7.1.0.exe) · [发布说明与 SHA-256](https://github.com/1922708082/90HX-Studio/releases/tag/v7.1.0)
+[下载 Windows x64 版](https://github.com/1922708082/90HX-Studio/releases/download/v7.1.1/HX-Toolbox-v7.1.1.exe) · [发布说明与 SHA-256](https://github.com/1922708082/90HX-Studio/releases/tag/v7.1.1)
 
-- 40HX 新增「一键解锁」和「撤销与清理」。使用 CMP40HX-Unlock Windows v2.5.1 包内的独立 EFI，只安排下一次启动，默认启动顺序保持不变。另可导出固件及 [MIT 许可](build_source/assets/cmp40hx/LICENSE.txt)。
+- 正式版启动后会自动检查更新。有签名有效的新版本时，点击「更新并重启」即可下载、核验安装包并重启工具箱。选「稍后」后，本次运行不再重复提醒同一个版本。
+- v7.1.0 用户可在「软件更新」里依次检查、下载并应用这次更新。升级到 v7.1.1 后启用自动检查。
+- 左下角新增 PCS2 推荐入口，支持复制提取码并在浏览器打开四个网盘。第三方工具需单独下载。
+- 关于页新增动态双风扇显卡和单行仓库入口，悬停可查看完整网址。
+- 40HX 提供「一键解锁」和「撤销与清理」。使用 CMP40HX-Unlock Windows v2.5.1 包内的独立 EFI，只安排下一次启动，默认启动顺序保持不变。另可导出固件及 [MIT 许可](build_source/assets/cmp40hx/LICENSE.txt)。
 - **40HX 功能尚未实卡验证。** 引导失败可能导致黑屏，使用前请先读 [操作条件和恢复说明](docs/40hx.md)。安全启动开启、系统盘加密或状态无法确认时不执行。
 - 90HX 沿用旧版三份已核对摘要的固件。未在真实 CMP 显卡上验证引导写入或回滚。应用内快照无法恢复 EFI 引导，请先备份。
 - 设备识别改为枚举在场设备，按 PCI 硬件标识匹配 CMP。按所选显卡读取 NVML 数据，区分缺数、过期和真实零值。

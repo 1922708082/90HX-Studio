@@ -165,7 +165,7 @@
               <li>
                 <button class="nav-item" data-action="nav.switch" data-page="update">
                   <svg class="nav-icon" viewBox="0 0 24 24"><rect class="svg-tone" x="4" y="14" width="16" height="6" rx="2"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path class="svg-line" d="M8 10l4 4 4-4M12 14V4"/></svg>
-                  <span>软件更新</span>
+                  <span>软件更新</span><span id="releaseDot" hidden aria-label="有新版本"></span>
                 </button>
               </li>
               <li>
@@ -177,6 +177,11 @@
             </ul>
           </div>
 
+          <button type="button" id="pcs2Launch" aria-haspopup="dialog" aria-controls="pcs2Dialog" hidden>
+            <img src="data:image/png;base64,{{PCS2_ICON}}" alt="" width="36" height="36">
+            <span><small>推荐工具</small><strong>PCS2</strong></span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+          </button>
           <div class="sidebar-footer">
             <div class="hw-status-title">
               <span>当前显卡</span>
@@ -238,6 +243,55 @@
       </div>
     </div>
   </div>
+
+  <dialog id="pcs2Dialog" aria-labelledby="pcs2Title" aria-describedby="pcs2Intro">
+    <header>
+      <img width="56" height="56" alt="">
+      <div><h2 id="pcs2Title">PCS2</h2><span>PascalConsole 2.0</span></div>
+      <button type="button" class="pcs-close" aria-label="关闭推荐工具" autofocus>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <p id="pcs2Intro">面向 P102、P104、P106 等 NVIDIA Pascal 矿卡，可检测 PCIe 链路、查看解锁状态，实时监测温度、功耗和频率。部分型号支持链路解锁。</p>
+    <section aria-label="网盘下载">
+      <div class="pcs-heading"><h3>选择下载源</h3><span>在默认浏览器中打开</span></div>
+      <div id="pcs2List"></div>
+      <template id="pcs2Source">
+        <div class="pcs-source">
+          <svg class="pcs-cloud" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18H6a4.5 4.5 0 0 1-.5-9 6.6 6.6 0 0 1 12.9 1A4 4 0 0 1 18 18h-1M12 11v9m-3-3 3 3 3-3"/></svg>
+          <strong></strong>
+          <span class="pcs-password">提取码 <code></code></span>
+          <button type="button" class="pcs-copy">复制</button>
+          <button type="button" class="pcs-open">打开<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 18 12-12M7 6h11v11"/></svg></button>
+        </div>
+      </template>
+    </section>
+    <p id="pcs2Hint" role="status">蓝奏云需手动输入提取码，建议先复制。</p>
+  </dialog>
+
+  <dialog id="releaseDialog" aria-labelledby="releaseTitle" aria-describedby="releaseHint">
+    <header>
+      <div class="release-mark" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M10 20 20 10 30 20M20 11v18M9 28v3h22v-3"/></svg></div>
+      <div>
+        <div class="release-version" id="releaseVersion"></div>
+        <h2 id="releaseTitle">发现新版本</h2>
+      </div>
+    </header>
+    <div class="release-body">
+      <div id="releaseMeta"></div>
+      <div class="release-notes" id="releaseNotes"></div>
+      <div id="releaseProgress" hidden>
+        <progress max="100" aria-label="更新下载进度"></progress>
+        <div><span id="releaseBytes"></span><strong id="releasePercent"></strong></div>
+      </div>
+      <p id="releaseHint" role="status"></p>
+    </div>
+    <footer>
+      <button class="release-route" id="releaseRoute">切换线路</button>
+      <button class="btn btn-secondary" id="releaseLater" autofocus>稍后提醒</button>
+      <button class="btn btn-primary" id="releaseGo">更新并重启</button>
+    </footer>
+  </dialog>
 
   <!-- FLOATING TOAST STACK -->
   <div class="toast-stack" id="toastStack"></div>

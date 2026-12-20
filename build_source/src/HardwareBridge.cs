@@ -30,7 +30,7 @@ namespace CMP90HXToolbox
         /// <summary>版本号事件。左上角角标由这里驱动，页面里不再写死。</summary>
         public static string VersionEvt()
         {
-            return StudioInfo.Event("app.version",new {version=CurrentVersion(),preview=StudioInfo.Preview});
+            return StudioInfo.Event("app.version",new {version=CurrentVersion(),preview=StudioInfo.Preview,pcs2=StudioInfo.Pcs2Sources});
         }
 
         /// <summary>显卡槽位列表。设备页的「显卡列表」表格靠它填充。</summary>

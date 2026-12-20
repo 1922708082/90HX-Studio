@@ -6,22 +6,57 @@ body.window-moving *, body.window-moving *::before, body.window-moving *::after 
 body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter: none !important; }
 [hidden] { display:none !important }
 #hostNotice { position:fixed; top:52px; left:50%; transform:translateX(-50%); z-index:1000; padding:8px 16px; border-radius:10px; color:var(--text-main); background:var(--card-bg); border:var(--card-border); font-size:12px; pointer-events:none }
-#view-about .card { margin-bottom:14px }
-#view-about p, .about-foot { color:var(--text-sub); font-size:12.5px; line-height:1.65; margin:6px 0 15px }
-#view-about .about-hero { padding:26px 32px; position:relative; overflow:hidden; background:linear-gradient(110deg,var(--card-bg) 27%,color-mix(in srgb,var(--accent) 13%,var(--card-bg))) }
-.about-hero > svg { position:absolute; width:32%; height:100%; right:4%; top:0; color:var(--accent); opacity:.7 }
-.about-caption { font-size:12px; letter-spacing:2px; color:var(--accent); font-weight:700 }
+/* 关于页 */
+#view-about { gap:14px }
+#view-about .page-header { margin:0; align-items:center; padding-bottom:10px }
+#view-about .btn.btn-secondary { min-height:30px; font-size:12px; padding:6px 11px; white-space:nowrap }
+#view-about .card { margin:0 }
+#view-about p, .about-foot { color:var(--text-sub); font-size:12.5px; line-height:1.65; margin:4px 0 14px }
+#view-about .about-hero { padding:24px 30px; position:relative; overflow:hidden; background:linear-gradient(105deg,var(--card-bg) 28%,color-mix(in srgb,var(--accent) 14%,var(--card-bg))) }
+.about-hero::before { content:""; position:absolute; inset:0 0 0 47%; pointer-events:none; background:radial-gradient(circle,rgba(var(--accent-rgb),.27) .8px,transparent 1px) 0 0/14px 14px; mask-image:linear-gradient(105deg,transparent,#000 60%,transparent) }
+#view-about .hx-render { position:absolute; width:44%; height:100%; right:2%; top:0; color:var(--accent); filter:drop-shadow(0 10px 7px #06153045) }
+.about-hero::after { content:""; position:absolute; pointer-events:none; inset:8% 2% 5% 55%; background:radial-gradient(ellipse closest-side,rgba(var(--accent-rgb),.23),transparent); z-index:-1 }
+.hx-fan { transform-origin:0 0 }
+@media (prefers-reduced-motion:no-preference) {
+  body:not(.perf-low) #view-about.active .hx-fan { animation:hxFanTurn 8s linear infinite }
+  body:not(.perf-low) #view-about.active .hx-glint { animation:hxShine 3.2s ease-in-out infinite }
+}
+@keyframes hxFanTurn { to { transform:rotate(360deg) } }
+@keyframes hxShine { from { stroke-dashoffset:13 } 75%,to { stroke-dashoffset:-100 } }
+.about-caption { font-size:12px; letter-spacing:2px; color:var(--sidebar-btn-active); font-weight:700 }
 .about-hero h1 { margin:5px 0; font-weight:800; color:var(--text-main); font-size:30px; letter-spacing:-1px }
 .about-hero h1 span { vertical-align:middle; letter-spacing:0 }
-.about-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px }
-.about-profile { display:flex; align-items:center; gap:14px; margin-top:15px; font-size:15px; color:var(--text-main) }
-#view-about .about-profile p { margin:3px 0 0 }
-.about-avatar { position:relative; display:grid; place-items:center; border-radius:50%; width:54px; height:54px; background:color-mix(in srgb,var(--accent) 11%,transparent); color:var(--accent); font-weight:800; flex-shrink:0 }
-.about-avatar img { position:absolute; width:100%;height:100%;border-radius:inherit }
-.about-avatar .svg-icon { width:26px;height:26px }
-.about-repo { display:grid; grid-template-columns:116px 1fr auto; align-items:center; gap:14px; padding:12px 0; border-top:1px solid var(--border-soft); font-size:13px; color:var(--text-main) }
-.about-repo span { font-size:12.5px; color:var(--text-sub); user-select:text; overflow-wrap:anywhere }
-.about-foot { text-align:center }
+.about-grid { display:grid; grid-template-columns:.88fr 1.12fr; gap:14px }
+#view-about .about-grid .card { display:flex; flex-direction:column; padding:18px 20px }
+#view-about .card-title { margin:0 0 8px; font-size:13px }
+.about-profile { display:flex; align-items:center; gap:14px; flex:1; padding-bottom:8px; font-size:16px; color:var(--text-main) }
+.about-profile .btn { margin-left:auto }
+#view-about .about-profile p { margin:4px 0 0; user-select:text }
+.about-avatar { position:relative; display:grid; place-items:center; border-radius:50%; width:58px; height:58px; background:rgba(var(--accent-rgb),.11); color:var(--accent); font-weight:800; flex-shrink:0; box-shadow:0 0 0 3px var(--card-bg),0 0 0 4px var(--divider-line) }
+.about-avatar img { position:absolute; width:100%;height:100%;border-radius:inherit;object-fit:cover }
+.group-entry { display:grid;grid-template-columns:38px 1fr auto;gap:14px;align-items:center;padding:10px 0;font-size:13px;color:var(--text-main) }
+.group-entry + .group-entry { border-top:1px solid var(--divider-line) }
+.group-entry .about-avatar { width:38px;height:38px;box-shadow:none }
+.group-id { display:block; margin-top:3px; font-weight:400; font-size:12px; color:var(--text-sub);user-select:text }
+.about-links, #aboutRepos, .about-repo { display:flex; align-items:center }
+#view-about .about-links { padding:12px 20px; gap:26px }
+#view-about .about-links .card-title { margin:0 }
+#aboutRepos { gap:10px; flex:1 }
+.about-repo { flex:1; gap:9px; padding:8px 12px; background:var(--card-sub-bg); color:var(--text-main); border-radius:10px; border:1px solid var(--divider-line); font-family:inherit; font-size:13px; font-weight:600; cursor:pointer; transition:background .18s, border-color .18s }
+.about-repo img { width:20px; height:20px; object-fit:contain }
+.theme-dark .about-repo[data-key="github"] img { filter:brightness(0) invert(1) }
+.about-repo small { font-size:10.5px; font-weight:600; padding:2px 6px; border-radius:6px; background:rgba(var(--accent-rgb),.1); color:var(--sidebar-btn-active) }
+.about-repo::after { content:"↗"; margin-left:auto; font-size:15px; color:var(--text-sub) }
+.about-repo:hover { background:rgba(var(--accent-rgb),.08); border-color:var(--accent) }
+.about-foot { text-align:center; margin:2px 0; font-size:11.5px }
+@media(max-height:740px) {
+  #view-about { gap:10px }
+  #view-about .about-hero { padding:15px 24px }
+  #view-about .about-grid .card { padding:12px 16px }
+  #view-about .about-hero p { margin-bottom:9px }
+  #view-about .about-links { padding:10px 16px }
+  .group-entry { padding:8px 0 }
+}
 #unlockToolRow { gap:12px; align-items:center; justify-content:space-between; margin-top:18px; padding-top:14px; border-top:1px solid var(--border-soft); font-size:13px; color:var(--text-sub) }
 #unlockToolRow div { display:flex;gap:8px }
 #unlockChannelsGrid { grid-template-columns:repeat(2,minmax(0,1fr)) }
@@ -30,21 +65,11 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
 #view-device .header-actions .hx-select { width:clamp(215px,26vw,300px) }
 #view-device .header-actions button { flex-shrink:0 }
 #view-device .hx-select-value { text-overflow:ellipsis;overflow:hidden;white-space:nowrap }
-#view-update .form-row .hx-select { min-width:140px; width:auto }
 #deviceSelector { max-width:300px }
 @media (max-height:740px) { .sidebar .nav-item { padding-block:7px; min-height:33px } .sidebar .nav-list { gap:3px } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important }
 }
-.about-grid { grid-template-columns: .84fr 1.16fr }
-.group-entry { display:grid;grid-template-columns:42px 1fr auto;gap:12px;align-items:center;padding:10px 0;font-size:13px;color:var(--text-main) }
-.group-entry + .group-entry { border-top:1px solid var(--border-soft) }
-.group-entry .about-avatar { width:42px;height:42px }
-.group-entry strong { overflow-wrap:anywhere }
-.about-links .card-title { display:flex;align-items:center;justify-content:space-between }
-.group-id { display:block; margin-top:4px; font-weight:400; font-size:12px; color:var(--text-sub);user-select:text }
-
-#view-about .about-profile { margin-bottom:24px }
 .thermals { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0 0 14px;gap:10px;color:var(--text-sub);font-size:12px }
 .thermals span { display:flex;align-items:center;justify-content:space-between;gap:4px;border:1px solid var(--border-soft);padding:12px;border-radius:11px }
 .thermals strong { color:var(--text-main);font-variant-numeric:tabular-nums }
@@ -60,3 +85,90 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
 #note40 { margin:14px 0 0; padding-top:10px; border-top:1px solid var(--border-soft) }
 #unlockLatchBox .latch-desc { flex:1 1 350px }
 #unlockActionSummaryText { font-size:12.5px; line-height:1.6; overflow-wrap:anywhere }
+
+/* 推荐工具只占侧栏底部一行。较矮的窗口独立滚动导航区。 */
+.sidebar > div:first-child { min-height:0; overflow-y:auto; scrollbar-width:none; padding:0 3px 5px }
+#pcs2Launch, #pcs2Dialog button { font:inherit; color:inherit; cursor:pointer; border:0; background:transparent }
+#pcs2Launch { display:flex; align-items:center; flex:none; gap:11px; text-align:left; margin:10px 3px 3px; padding:10px 11px; border-radius:12px; color:var(--text-main); border:1px solid var(--divider-line); background:linear-gradient(110deg, var(--modal-bg),color-mix(in srgb,var(--accent) 8%,var(--modal-bg))); transition:border-color .2s,transform .2s }
+#pcs2Launch:hover { transform:translateY(-2px); border-color:var(--accent) }
+#pcs2Launch img, #pcs2Dialog header img { border-radius:24%; box-shadow:0 3px 9px #0002; outline:1px solid #ffffff22 }
+#pcs2Launch small { display:block; font-size:11px; font-weight:600; color:var(--text-sub); letter-spacing:.5px }
+#pcs2Launch strong { font-size:15px; letter-spacing:.6px }
+#pcs2Launch svg, #pcs2Dialog svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+#pcs2Launch svg { margin-left:auto; color:var(--text-sub) }
+#pcs2Dialog { width:min(508px,94vw); max-height:94vh; margin:auto; padding:0; background:var(--modal-bg); color:var(--text-main); border:1px solid var(--divider-line); border-radius:20px; box-shadow:var(--frame-shadow); font-size:13px; overflow:auto }
+#pcs2Dialog::backdrop { background:var(--overlay-mask); backdrop-filter:blur(5px) }
+@media (prefers-reduced-motion:no-preference) {
+  body:not(.perf-low) #pcs2Dialog[open] { animation:pcsReveal .22s var(--ease-std) }
+  @keyframes pcsReveal { from { opacity:0; transform:translateY(8px) scale(.985) } }
+}
+#pcs2Dialog header { display:flex; align-items:center; gap:15px; padding:23px 24px 15px; background:radial-gradient(ellipse at 0% 0%,rgba(var(--accent-rgb),.15),transparent 72%) }
+#pcs2Title { font-size:25px; font-weight:800; letter-spacing:.5px; line-height:1.2 }
+#pcs2Dialog header span { color:var(--text-sub); font-size:13px }
+#pcs2Dialog button { display:inline-flex; align-items:center; justify-content:center; gap:4px; border-radius:8px; padding:7px 10px; font-size:12px; font-weight:650; transition:background .18s,color .18s }
+#pcs2Dialog .pcs-close { align-self:flex-start; margin:-6px -6px 0 auto; padding:7px; color:var(--text-sub) }
+#pcs2Intro { margin:0 24px 20px; color:var(--text-sub); line-height:1.75 }
+#pcs2Dialog section { margin:0 24px }
+.pcs-heading { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px }
+.pcs-heading h3 { font-size:14px }
+.pcs-heading span, #pcs2Hint, .pcs-password { color:var(--text-sub); font-size:12px }
+#pcs2List { border:1px solid var(--divider-line); border-radius:12px }
+.pcs-source { display:flex; align-items:center; padding:10px 12px; gap:8px }
+.pcs-source + .pcs-source { border-top:1px solid var(--divider-line) }
+#pcs2Dialog .pcs-cloud { box-sizing:content-box; padding:6px; border-radius:9px; background:color-mix(in srgb,currentColor 10%,transparent); color:var(--cloud,#3982ff) }
+.pcs-source[data-source="pcs2.quark"] { --cloud:#8d64ed }
+.pcs-source[data-source="pcs2.baidu"] { --cloud:#4185fb }
+.pcs-source[data-source="pcs2.lanzou"] { --cloud:#11a9aa }
+.pcs-source strong { flex:1 }
+.pcs-password code { margin-left:3px; user-select:all; cursor:text; font:600 14px Consolas,monospace; color:var(--text-main); letter-spacing:.5px }
+#pcs2Dialog .pcs-copy { color:var(--sidebar-btn-active) }
+#pcs2Dialog .pcs-open { border:1px solid var(--divider-line); color:var(--text-main); padding:6px 10px }
+#pcs2Dialog .pcs-open svg { width:14px; height:14px }
+#pcs2Dialog button:hover { color:var(--sidebar-btn-active); background:rgba(var(--accent-rgb),.12) }
+#pcs2Hint { margin:14px 24px 20px; line-height:1.6 }
+
+/* 更新中心与启动提醒 */
+#releaseDot { margin-left:auto; width:7px; height:7px; border-radius:50%; background:var(--accent); box-shadow:0 0 8px rgba(var(--accent-rgb),.42) }
+#view-update { color:var(--text-main); gap:14px }
+#view-update .page-header { align-items:center; margin:0 }
+#view-update .card { padding:20px 22px; margin:0 }
+#view-update h2, #releaseDialog h2 { font-size:22px; line-height:1.4; font-weight:800; margin:4px 0 }
+#view-update h3 { font-size:14px; margin:0 0 6px }
+#view-update p, #releaseHint, #releaseMeta { color:var(--text-sub); font-size:12px; line-height:1.6 }
+.release-hero, .release-settings, #releaseDialog header, #releaseDialog footer { display:flex; align-items:center; gap:18px }
+#view-update .release-hero, #releaseDialog header { background:linear-gradient(106deg,color-mix(in srgb,var(--accent) 12%,var(--modal-bg)),var(--modal-bg) 80%) }
+#view-update .release-hero { padding:26px 24px }
+.release-mark { flex:none; width:56px; height:56px; display:grid; place-items:center; background:linear-gradient(145deg,#38c3fe,#296ce8 61%,#5345c8); border-radius:17px; box-shadow:inset 0 1px 2px #fff6,0 7px 24px rgba(var(--accent-rgb),.25) }
+.release-mark svg { width:36px; stroke:#fff; stroke-linejoin:round; stroke-linecap:round; stroke-width:2.5; fill:none }
+.release-summary { flex:1; min-width:0; overflow-wrap:anywhere }
+.release-version { font-size:12px; color:var(--text-sub); font-weight:600; letter-spacing:.4px }
+.release-settings { justify-content:space-between }
+#sourceWrap { flex:0 0 218px }
+#sourceWrap .hx-select { width:100% }
+#sourceWrap[inert] { opacity:.6 }
+#updateLatestVerText { color:var(--sidebar-btn-active); margin-left:6px; font-weight:600; font-size:12px }
+.release-notes { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; font-size:13px; color:var(--text-sub); line-height:1.85 }
+#updateReleaseNotesBox { margin-top:12px }
+#releaseDetails { border-top:1px solid var(--divider-line); margin-top:16px; padding-top:12px; font-size:12px; color:var(--text-sub); line-height:1.9 }
+#releaseDetails summary { cursor:pointer; font-weight:600 }
+#releaseDetails code { overflow-wrap:anywhere; user-select:all }
+#releaseDialog { color:var(--text-main); background:var(--modal-bg); width:min(94vw,514px); margin:auto; padding:0; max-height:92vh; border:1px solid var(--divider-line); border-radius:20px; box-shadow:var(--frame-shadow); overflow:auto }
+#releaseDialog::backdrop { background:var(--overlay-mask); backdrop-filter:blur(5px) }
+#releaseDialog header { padding:24px 26px; border-bottom:1px solid var(--divider-line) }
+#releaseDialog h2 { margin-bottom:0 }
+#releaseDialog .release-body { padding:18px 26px 0 }
+#releaseDialog footer { justify-content:flex-end; padding:18px 26px 24px; gap:10px }
+#releaseMeta { display:flex; align-items:center; gap:8px; font-weight:600 }
+#releaseMeta::before { content:""; width:7px; height:7px; border-radius:50%; background:#16bb89 }
+#releaseNotes { max-height:min(245px,32vh); padding:13px 15px; margin:14px 0; overflow:auto; scrollbar-width:thin; color:var(--text-main); background:var(--card-sub-bg); border:1px solid var(--divider-line); border-radius:12px }
+#releaseHint.failed { color:var(--danger); overflow-wrap:anywhere }
+#releaseRoute { margin-right:auto; background:none; border:0; font:inherit; font-size:12px; color:var(--text-sub); cursor:pointer; padding:6px 0 }
+#releaseRoute:hover { color:var(--sidebar-btn-active) }
+#releaseProgress { margin:14px 0; color:var(--text-sub); font-size:12px; font-variant-numeric:tabular-nums }
+#releaseProgress > div { display:flex; justify-content:space-between; margin-top:6px }
+#releaseProgress progress { display:block; width:100%; height:8px; border-radius:5px; overflow:hidden; border:0; appearance:none; background:var(--divider-line) }
+#releaseProgress progress::-webkit-progress-bar { background:transparent }
+#releaseProgress progress::-webkit-progress-value { background:linear-gradient(90deg,#3f6df6,var(--accent)); border-radius:inherit; transition:width .25s ease-out }
+@media(prefers-reduced-motion:no-preference) {
+  body:not(.perf-low) #releaseDialog[open] { animation:pcsReveal .22s var(--ease-std) }
+}

@@ -117,6 +117,18 @@ class ReadOnly
         output.Add((string)Call("HardwareBridge","DeviceSnapshotEvt",new object[]{null}));
         output.Add((string)Call("BoardTemperatures","Read"));
         output.Add((string)Call("StudioInfo","About"));
+        output.Add((string)Call("HardwareBridge","VersionEvt"));
+        string[] sources={"123pan","quark","baidu","lanzou"};
+        string[] links={"https://1829975176.share.123pan.cn/123pan/8Qgtjv-3mlm?pwd=fTk5#",
+            "https://pan.quark.cn/s/6f512d5df669?pwd=cwBx",
+            "https://pan.baidu.com/s/1BPibQyKLdO_S4_NAYMoDjw?pwd=5mzw",
+            "https://wwapj.lanzouc.com/b00l3crvja"};
+        for(int i=0;i<sources.Length;i++)
+            Check((string)Call("StudioInfo","Link","pcs2."+sources[i])==links[i],"unexpected PCS2 source");
+        bool blocked=false;
+        try { Call("StudioInfo","Link","pcs2.https://example.org"); }
+        catch(TargetInvocationException e) { blocked=e.InnerException is ArgumentException; }
+        Check(blocked,"PCS2 must reject unlisted links");
         File.WriteAllText(args[1],"["+String.Join(",",output)+"]",new UTF8Encoding(false));
         Console.WriteLine("Read-only tests passed");
     }
