@@ -53,7 +53,7 @@ namespace CMP90HXToolbox
                 using(var reader=new StreamReader(assembly.GetManifestResourceStream("firmware.json"))) {
                     var entries=new JavaScriptSerializer().Deserialize<FirmwareEntry[]>(reader.ReadToEnd());
                     var item=Array.Find(entries,e=>e.card=="40HX" && e.usage=="boot-once" && e.file=="cmp40hx/40HXUNLK.EFI");
-                    if (item==null || item.version!="2.5.1" || item.sha256!=FortyBoot.Digest) return null;
+                    if (item==null || item.version!="3.0.0" || item.sha256!=FortyBoot.Digest) return null;
                     using (var source=assembly.GetManifestResourceStream(item.file))
                     using (var license=assembly.GetManifestResourceStream("cmp40hx/LICENSE.txt"))
                     using (var sha=System.Security.Cryptography.SHA256.Create()) {
@@ -91,13 +91,13 @@ namespace CMP90HXToolbox
                     using(var text=new StreamWriter(zip.CreateEntry("README.txt").Open(),new System.Text.UTF8Encoding(true))) {
                         text.WriteLine("CMP 40HX · 独立固件 v"+item.version);
                         text.WriteLine(Upstream40);
-                        text.WriteLine("仅供核对与留存。导出不安装驱动、不改写引导，也不代表设备已经解锁。");
+                        text.WriteLine("EFI 默认尝试 PCIe Gen3，导出不含 Windows 侧链路请求和算力测试。导出不安装驱动、不改写引导，也不代表设备已经解锁。");
                     }
                 }
                 return output.ToArray();
             }
         }
-        public const string Upstream40="https://github.com/1922708082/90HX-Studio/blob/v7.1.0/docs/40hx.md";
+        public const string Upstream40="https://github.com/Cyridd/cmpunlocker/releases/tag/v3.0.0";
         public const string Github = "https://github.com/1922708082/90HX-Studio";
         public const string Gitee = "https://gitee.com/muya0/90HX-Studio";
         public const string Gitcode = "https://gitcode.com/m0_60328862/90HX-Studio";

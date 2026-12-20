@@ -97,13 +97,19 @@
             </div>
 
             <div class="card" id="guide40" hidden>
-              <div class="card-title"><span>单次引导</span><span class="tag" id="status40">待检测</span></div>
-              <div id="steps40">
-                <div><strong>01　核对设备</strong><span>只接受一张 40HX，核对 PCI 地址和 VBIOS。</span></div>
-                <div><strong>02　安排下次启动</strong><span>写入独立 EFI，保留 Windows 默认启动顺序。</span></div>
-                <div><strong>03　关机再开机</strong><span>检查驱动和算力。再次冷启动前需重新安排。</span></div>
+              <div class="card-title"><span>PCIe 3.0 与算力检测</span><span class="tag" id="status40">待检测</span></div>
+              <div id="metrics40">
+                <div><span>当前链路</span><strong id="link40">—</strong><div id="lanes40" aria-hidden="true"></div><small id="capacity40">设备上限未知</small></div>
+                <div><span>BAR1 映射</span><strong id="bar40">—</strong><small id="rebar40">ReBAR 未检测</small></div>
+                <div><span>INT8 · DP4A</span><strong id="int40">—</strong><small id="gsp40">GSP 策略未知</small></div>
+                <div><span>FP16 · Tensor</span><strong id="fp40">—</strong><small id="compute40">算力未检测</small></div>
               </div>
-              <p id="note40">本功能尚未通过实卡验证。仅运行 EFI，不提供 Windows 侧 Gen2 重训。</p>
+              <div id="actions40">
+                <span id="outcome40" role="status"></span>
+                <button class="btn btn-secondary" id="bench40" data-action="modal.confirm" data-confirm-type="unlock.bench40" disabled>算力诊断</button>
+                <button class="btn btn-primary" id="gen40" data-action="modal.confirm" data-confirm-type="unlock.gen3" disabled>请求 Gen3</button>
+              </div>
+              <p id="note40">下方开盖安排单次启动。完全关机再开机，登录后若仍低于 Gen3，请点「请求 Gen3」再做诊断。实际速率和通道数取决于主板、插槽与驱动，尚未实卡验证。</p>
             </div>
 
             <div class="latch-box" id="unlockLatchBox">

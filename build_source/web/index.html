@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta name="hx-build" content="2026-12-20 11:07:31" />
+  <meta name="hx-build" content="2026-12-20 21:18:17" />
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>HX家族多功能工具箱</title>
@@ -5602,10 +5602,18 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
 #unlockToolRow { flex-wrap:wrap }
 #unlockToolRow > div { flex-wrap:wrap }
 #query40Result { line-height:1.6; flex:1 1 290px; overflow-wrap:anywhere; user-select:text }
-#steps40 { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:22px }
-#steps40 > div + div { border-left:1px solid var(--border-soft);padding-left:20px }
-#steps40 strong { display:block;color:var(--accent);font-size:13px;margin:2px 0 7px }
-#steps40 span, #note40 { font-size:12.5px;color:var(--text-sub);line-height:1.7 }
+#guide40 .card-title { margin-bottom:12px }
+#metrics40 { display:grid;grid-template-columns:1.15fr 1fr 1fr 1fr; gap:12px; font-size:12px; color:var(--text-sub) }
+#metrics40 > div { background:var(--card-sub-bg); padding:12px 14px; border-radius:10px; border:1px solid var(--divider-line) }
+#metrics40 strong { display:block; font-size:17px; font-variant-numeric:tabular-nums; margin:5px 0; color:var(--text-main) }
+#metrics40 small { font-size:11.5px }
+#metrics40 .passed { color:var(--sidebar-btn-active) }
+#lanes40 { display:grid;grid-template-columns:repeat(16,1fr);gap:3px;margin:4px 0 6px }
+#lanes40 i { height:5px; background:var(--divider-line);border-radius:2px }
+#lanes40 i.lit { background:var(--accent);box-shadow:0 0 6px rgba(var(--accent-rgb),.24) }
+#actions40 { display:flex;gap:10px;align-items:center;margin-top:14px }
+#outcome40 { flex:1; line-height:1.6;color:var(--text-main);font-size:12.5px }
+#note40 { font-size:12px;color:var(--text-sub);line-height:1.7 }
 #note40 { margin:14px 0 0; padding-top:10px; border-top:1px solid var(--border-soft) }
 #unlockLatchBox .latch-desc { flex:1 1 350px }
 #unlockActionSummaryText { font-size:12.5px; line-height:1.6; overflow-wrap:anywhere }
@@ -6270,13 +6278,19 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
             </div>
 
             <div class="card" id="guide40" hidden>
-              <div class="card-title"><span>单次引导</span><span class="tag" id="status40">待检测</span></div>
-              <div id="steps40">
-                <div><strong>01　核对设备</strong><span>只接受一张 40HX，核对 PCI 地址和 VBIOS。</span></div>
-                <div><strong>02　安排下次启动</strong><span>写入独立 EFI，保留 Windows 默认启动顺序。</span></div>
-                <div><strong>03　关机再开机</strong><span>检查驱动和算力。再次冷启动前需重新安排。</span></div>
+              <div class="card-title"><span>PCIe 3.0 与算力检测</span><span class="tag" id="status40">待检测</span></div>
+              <div id="metrics40">
+                <div><span>当前链路</span><strong id="link40">—</strong><div id="lanes40" aria-hidden="true"></div><small id="capacity40">设备上限未知</small></div>
+                <div><span>BAR1 映射</span><strong id="bar40">—</strong><small id="rebar40">ReBAR 未检测</small></div>
+                <div><span>INT8 · DP4A</span><strong id="int40">—</strong><small id="gsp40">GSP 策略未知</small></div>
+                <div><span>FP16 · Tensor</span><strong id="fp40">—</strong><small id="compute40">算力未检测</small></div>
               </div>
-              <p id="note40">本功能尚未通过实卡验证。仅运行 EFI，不提供 Windows 侧 Gen2 重训。</p>
+              <div id="actions40">
+                <span id="outcome40" role="status"></span>
+                <button class="btn btn-secondary" id="bench40" data-action="modal.confirm" data-confirm-type="unlock.bench40" disabled>算力诊断</button>
+                <button class="btn btn-primary" id="gen40" data-action="modal.confirm" data-confirm-type="unlock.gen3" disabled>请求 Gen3</button>
+              </div>
+              <p id="note40">下方开盖安排单次启动。完全关机再开机，登录后若仍低于 Gen3，请点「请求 Gen3」再做诊断。实际速率和通道数取决于主板、插槽与驱动，尚未实卡验证。</p>
             </div>
 
             <div class="latch-box" id="unlockLatchBox">
@@ -7583,7 +7597,7 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
                   }
                 } catch (e) { }
                 try {
-                  if(action==='unlock.install40'||action==='unlock.remove40'||action==='update.apply'||action==='settings.save')
+                  if(action==='unlock.gen3'||action==='unlock.bench40'||action==='unlock.install40'||action==='unlock.remove40'||action==='update.apply'||action==='settings.save')
                     resolve({ok:false,error:{code:'TIMEOUT',message:'操作结果未知，请核对状态。'}});
                   showToast('结果未知：' + action + ' 长时间无响应，请关闭软件后重新打开确认实际状态', 'error');
                 } catch (e) { }
@@ -7684,7 +7698,7 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
           if (resolve) resolve(resPayload);
           return;
         }
-        if (action === 'unlock.query40') {
+        if (action === 'unlock.query40' || action === 'unlock.gen3' || action === 'unlock.bench40') {
           if (resolve) resolve(resPayload);
           return;
         }
@@ -8240,7 +8254,7 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
         if (state.preview) return '只读预览版不执行写入。';
         if (state.selectedUnlockCard === '40HX') {
           if (!u.export40Version) return '40HX 固件未通过完整性检查。';
-          if (state.writing40) return '正在核对引导写入结果，请勿关闭软件。';
+          if (state.writing40) return '40HX 操作进行中，请勿关闭软件。';
           if (state.querying40) return '正在核对显卡和系统启动环境…';
           if (!state.forty) return '请先查询设备状态。';
           if (state.forty.pending || !state.forty.canInstall || !state.forty.deviceKey)
@@ -8267,6 +8281,67 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
         if (blocked) document.getElementById('unlockActionSummaryText').textContent = blocked;
       }
       function resetLatch() { setLatch(false); }
+
+      function allowed40Tool(train) {
+        return state.selectedUnlockCard==='40HX' && !state.preview && !state.querying40 && !state.writing40 &&
+          !!state.unlockState?.export40Version && !!state.forty?.deviceKey &&
+          (!train || (state.forty.canTrain && !state.forty.pending));
+      }
+      function renderMetrics40(report) {
+        const text = (id,value) => document.getElementById(id).textContent=value;
+        const test = report?.diagnostic;
+        const link = report?.link || {};
+        const gen = test?.gen ?? link.gen;
+        const width = test?.width ?? link.width;
+        const max = test?.maxGen ?? link.maxGen;
+        const bar = test?.barMiB ?? link.barMiB;
+        const speed = (g,w) => (g ? 'Gen' + g : '—') + (w ? ' ×' + w : '');
+        text('link40',speed(gen,width));
+        text('capacity40',max ? '报告上限 ' + speed(max,link.maxWidth) : '设备上限未知');
+        document.getElementById('link40').classList.toggle('passed',gen>=3);
+        const lanes=document.getElementById('lanes40');
+        if (!lanes.childElementCount) for(let i=0;i<16;i++) lanes.appendChild(document.createElement('i'));
+        [...lanes.children].forEach((el,i)=>el.classList.toggle('lit',i<width));
+        text('bar40',bar ? bar+' MiB':'—');
+        text('rebar40',test?.rebar==null?'ReBAR 未检测':test.rebar?'ReBAR 已开启':'ReBAR 未开启');
+        text('gsp40','GSP 策略 ' + (test?.gsp || '未知'));
+        text('int40',Number.isFinite(test?.int8)?test.int8.toFixed(2)+' TOPS':'—');
+        text('fp40',Number.isFinite(test?.fp16)?test.fp16.toFixed(2)+' TFLOPS':'—');
+        text('compute40',test?.compute==null?'算力未检测':test.compute?'算力通过':'算力未通过');
+        document.getElementById('bench40').disabled=!allowed40Tool(false);
+        document.getElementById('gen40').disabled=!allowed40Tool(true) || gen>=3;
+        let note=report?.pending?'已安排单次启动，开机后再检查。':!report?.deviceKey?'等待匹配的 CMP 40HX。':
+          gen>=3?'已测得 '+speed(gen,width)+'，无需重复请求。':'链路随负载变化，以检测时的实测值为准。';
+        if(test) note=(test.compute==null?'算力数据不足':test.compute?'算力通过':'算力未通过')+
+          ' · '+(test.gen ? '实测 '+speed(test.gen,test.width)+(test.gen<3?'，尚未达到 Gen3。':'。'):'链路未测得。');
+        text('outcome40',report?.toolMessage || note);
+      }
+      async function run40Tool(pc) {
+        const train=pc.action==='unlock.gen3';
+        if(!allowed40Tool(train) || state.forty.deviceKey!==pc.payload.deviceKey)
+          return showToast('设备状态已变化，请重新查询。','warn');
+        const report=state.forty;
+        state.writing40=true;
+        report.diagnostic=null;
+        report.toolMessage=train?'正在向驱动请求 Gen3，并回读链路…':'正在测试 INT8 与 FP16 算力…';
+        renderUnlockPage();
+        const reply=await sendCmd(pc.action,pc.payload,pc.triggerBtn);
+        state.writing40=false;
+        report.toolMessage='';
+        if(!reply.ok || reply.data?.deviceKey!==report.deviceKey) {
+          report.toolMessage=reply.error?.message || '未取得匹配的报告，请重新查询。';
+          report.deviceKey=null;
+          report.canInstall=false;
+          report.reason='状态待复查，请重新查询。';
+          report.link=null;
+        } else if(train) {
+          report.link=reply.data.link;
+          if(!(report.link?.gen>=3))
+            report.toolMessage=reply.data.accepted?'驱动请求已返回，尚未测得 Gen3。请再次查询。':'驱动未能完成请求，请核对启动记录、驱动和插槽。';
+        } else report.diagnostic=reply.data.diagnostic;
+        resetLatch();
+        renderUnlockPage();
+      }
 
       function queryForty() {
         if (state.querying40 || state.writing40) return;
@@ -8313,6 +8388,7 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
         renderStateBanner('unlockStateBanner', state.unlockStatus, state.unlockError, state.selectedUnlockCard==='40HX'?'unlock.query40':'unlock.scan');
 
         document.querySelectorAll('#unlockCardTypeBar .seg-btn').forEach(btn => {
+          btn.disabled=state.writing40;
           btn.classList.toggle('active', btn.dataset.card === state.selectedUnlockCard);
         });
 
@@ -8325,6 +8401,7 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
         if (state.selectedUnlockCard === '40HX') {
           const report = state.forty;
           const busy = state.querying40 || state.writing40;
+          renderMetrics40(report);
           modeTag.textContent = u?.export40Version && !state.preview ? 'EFI v' + u.export40Version + ' · 已校验' : '仅检测';
           modeTag.className = 'tag accent';
           document.getElementById('remove40').disabled = busy || state.preview || !report?.canRemove;
@@ -9274,14 +9351,24 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
         if (resetInput) resetInput.value = resetConfirmDraft;
         if (confirmBtn) confirmBtn.disabled = false;
 
-        if (confirmType === 'unlock.install40' || confirmType === 'unlock.remove40') {
+        if (confirmType==='unlock.gen3' || confirmType==='unlock.bench40') {
+          const train=confirmType==='unlock.gen3';
+          if(!allowed40Tool(train)) return;
+          titleEl.textContent=train?'请求 PCIe Gen3':'运行 40HX 算力诊断';
+          chgEl.textContent=state.forty.result+'。'+(train?'向 NVIDIA 驱动请求当前会话的 Gen3 链路。':'运行官方 CUDA 测试并读取 PCIe、BAR1 和 GSP 策略。');
+          impEl.textContent=train?'链路切换可能短暂黑屏或导致驱动重置，请先停止 GPU 任务并保存工作。':'会短时增加 GPU 负载，并临时挂载 EFI 系统分区读取信息。';
+          revEl.textContent=train?'不注册登录任务，不改持久驱动策略。重启或驱动重置可能使链路回落。':'不改写启动项、GSP 或 ReBAR 策略。';
+          rebEl.textContent='不自动重启。';
+          state.pendingConfirm={action:confirmType,payload:{cardType:'40HX',intent:train?'request-gen3':'cuda-check',
+            deviceKey:state.forty.deviceKey},triggerBtn:triggerEl};
+        } else if (confirmType === 'unlock.install40' || confirmType === 'unlock.remove40') {
           const remove = confirmType === 'unlock.remove40';
           const report = state.forty;
           if (state.selectedUnlockCard!=='40HX' || state.preview || !report || state.writing40 || state.querying40) return;
           if (remove ? !report.canRemove : (!state.safetyCoverOpen || unavailableReason())) return;
           titleEl.textContent = remove ? '撤销并清理 40HX 单次引导' : '确认 40HX 单次解锁';
           chgEl.textContent = remove ? '仅移除本工具安排的 40HX 启动项和摘要匹配的固件。' :
-            report.result + '。将 EFI v' + state.unlockState.export40Version + ' 写入系统分区，安排下次启动执行一次。';
+            report.result + '。将 EFI v' + state.unlockState.export40Version + ' 写入系统分区，下次启动尝试算力与 PCIe Gen3 解锁。';
           impEl.textContent = remove ? '不删除其他工具的文件或启动项。' :
             '未通过实卡验证，可能黑屏、驱动报错或无法启动。请先备份并准备系统恢复介质，确认已开启 Above 4G Decoding。';
           revEl.textContent = remove ? '如需再次使用，请重新查询状态。' :
@@ -9706,6 +9793,11 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
               if (pc.action === 'factory.reset' && pc.payload.confirmText !== 'RESET') {
                 showToast('请手动输入大写 RESET 后再确认', 'error');
                 return;
+              }
+              if(pc.action==='unlock.gen3' || pc.action==='unlock.bench40') {
+                closeDangerModal('execute');
+                run40Tool(pc);
+                break;
               }
               if(pc.action==='unlock.install40' || pc.action==='unlock.remove40') {
                 const valid=state.selectedUnlockCard==='40HX' && !state.preview && !state.querying40 && !state.writing40 &&

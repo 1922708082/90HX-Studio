@@ -88,6 +88,29 @@ namespace CMP90HXToolbox
             }
         }
         [DllImport(Dll)] private static extern int nvmlDeviceGetVbiosVersion(IntPtr h,StringBuilder text,uint length);
+        [DllImport(Dll)] private static extern int nvmlDeviceGetMaxPcieLinkGeneration(IntPtr h,out uint v);
+        [DllImport(Dll)] private static extern int nvmlDeviceGetMaxPcieLinkWidth(IntPtr h,out uint v);
+        [DllImport(Dll)] private static extern int nvmlDeviceGetBAR1MemoryInfo(IntPtr h,out Memory info);
+        internal static FortyTools.Link FortyLink(Device d)
+        {
+            var link=new FortyTools.Link();
+            if(d==null || String.IsNullOrEmpty(d.Uuid) || String.IsNullOrEmpty(d.Bus)) return link;
+            lock(gate) {
+                try {
+                    IntPtr h=Handle(d.Bus);
+                    var id=new StringBuilder(96);
+                    if(h==IntPtr.Zero || nvmlDeviceGetUUID(h,id,96)!=0 || id.ToString()!=d.Uuid) return link;
+                    uint v;
+                    Memory bar;
+                    if(nvmlDeviceGetCurrPcieLinkGeneration(h,out v)==0 && v>0) link.gen=v;
+                    if(nvmlDeviceGetCurrPcieLinkWidth(h,out v)==0 && v>0) link.width=v;
+                    if(nvmlDeviceGetMaxPcieLinkGeneration(h,out v)==0 && v>0) link.maxGen=v;
+                    if(nvmlDeviceGetMaxPcieLinkWidth(h,out v)==0 && v>0) link.maxWidth=v;
+                    if(nvmlDeviceGetBAR1MemoryInfo(h,out bar)==0 && bar.Total>0) link.barMiB=(long)(bar.Total/1048576);
+                } catch(Exception ex) { Trace.WriteLine(ex.GetType().Name); }
+            }
+            return link;
+        }
         internal static string Vbios(Device device)
         {
             if(device==null || device.Bus==null || String.IsNullOrEmpty(device.Uuid)) return null;

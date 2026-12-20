@@ -1,4 +1,4 @@
-﻿param([switch]$Preview, [switch]$SkipContractAudit, [string]$AssetsPath, [switch]$CopyToDesktop)
+﻿param([switch]$Preview, [switch]$SkipContractAudit, [string]$AssetsPath, [switch]$CopyToDesktop, [string]$Windows40Path)
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.Encoding]::UTF8
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -20,7 +20,7 @@ node.exe --check "$srcRoot/web/js/app.js"
 if ($LASTEXITCODE -ne 0) { throw "前端语法检查失败" }
 
 Write-Host "==================================================" -ForegroundColor Cyan
-Write-Host "HX家族多功能工具箱 v7.1 绿色免安装版构建流程" -ForegroundColor Cyan
+Write-Host "HX家族多功能工具箱 v7.2 绿色免安装版构建流程" -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan
 
 # 先把 web/ 下的模块化源文件（css/ + pages/ + js/）合并成单文件 index.html，
@@ -148,7 +148,8 @@ $argsList = @(
     "$srcRoot\src\BoardTemperatures.cs",
     "$srcRoot\src\ReleaseFeed.cs",
     "$srcRoot\src\StudioInfo.cs"
-    "$srcRoot\src\FortyBoot.cs"
+    "$srcRoot\src\FortyTools.cs",
+    "$srcRoot\src\FortyBoot.cs",
     "$srcRoot\src\FortyWindows.cs",
     "$srcRoot\src\GpuHardwareManager.cs",
     "$srcRoot\src\PcieUnlockManager.cs",
@@ -186,15 +187,42 @@ try {
         try {
             $items=Get-Content -Raw -LiteralPath "$srcRoot/assets/firmware.json" | ConvertFrom-Json
             $expectedNames=@('mode1/NVPermissiveCompat.efi','mode2/Shell.efi','mode2/NVPermissiveEFI.efi')
-            $current40=@($items | Where-Object { $_.card -ceq '40HX' -and $_.file -ceq 'cmp40hx/40HXUNLK.EFI' -and $_.usage -ceq 'boot-once' -and $_.version -ceq '2.5.1' })
+            $current40=@($items | Where-Object { $_.card -ceq '40HX' -and $_.file -ceq 'cmp40hx/40HXUNLK.EFI' -and $_.usage -ceq 'boot-once' -and $_.version -ceq '3.0.0' })
             if ($items.Count -ne 4 -or $current40.Count -ne 1) { throw '固件清单不完整' }
             $efi40=Join-Path $srcRoot 'assets/cmp40hx/40HXUNLK.EFI'
             $license40=Join-Path $srcRoot 'assets/cmp40hx/LICENSE.txt'
             if ((Get-FileHash -LiteralPath $efi40).Hash -ne $current40[0].sha256 -or
-                $current40[0].sha256 -cne '6971F41079FCB76D48E0C48261BB4240D07F789F9165B116505215916CDFA16B' -or
+                $current40[0].sha256 -cne 'AE14253106C704A6F467ED147AAFD52DA20021B42DEFDAB4F10704C90362F055' -or
                 (Get-Content -Raw -LiteralPath $license40) -notmatch 'PZH1gdmu') {throw '40HX 固件摘要或许可不符'}
             $argsList+="/resource:$efi40,cmp40hx/40HXUNLK.EFI"
             $argsList+="/resource:$srcRoot/assets/cmp40hx/LICENSE.txt,cmp40hx/LICENSE.txt"
+            $tools40=@{
+                '40HXInstaller.exe'='C5D9EEF163B22F1255C23FCEB548D66DFA25B1EE2F00EA4E27DBF20652C02BB1'
+                '40HXCheck.exe'='22CA6B7D6F763CFC724ABB9D7D569E46E746A80B4A6301C69BB6E809DC1A21CF'
+            }
+            # 允许直接使用官方 ZIP 构建，不执行安装器或归档内脚本。
+            $package40=$null
+            try {
+                if($Windows40Path) {
+                    $path40=(Resolve-Path -LiteralPath $Windows40Path).Path
+                    if((Get-FileHash -LiteralPath $path40).Hash -cne '33E913C922376634B0AA2EF4D49084FDE066D3E03B4B63C99B4722052586318D') {
+                        throw '40HX v3.0.0 上游归档校验失败'
+                    }
+                    $package40=[IO.Compression.ZipFile]::OpenRead($path40)
+                }
+                foreach ($name in $tools40.Keys) {
+                    $tool=Join-Path $srcRoot "assets/cmp40hx/$name"
+                    if($package40) {
+                        $entry40=$package40.GetEntry($name)
+                        if(!$entry40 -or $entry40.Length -gt 8MB) {throw "组件缺失或超限 $name"}
+                        $tool=Join-Path $srcRoot ([Guid]::NewGuid().ToString('N')+'.tmp')
+                        $staged+=$tool
+                        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry40,$tool)
+                    }
+                    if((Get-FileHash -LiteralPath $tool).Hash -cne $tools40[$name]) {throw "40HX 组件摘要错误 $name"}
+                    $argsList+="/resource:$tool,cmp40hx/$name"
+                }
+            } finally { if ($package40) { $package40.Dispose() } }
             foreach ($item in $items) {
                 if ($item.card -ceq '40HX') {continue}
                 $entries=@($archive.Entries | Where-Object { $_.FullName -ceq $item.file })
@@ -209,8 +237,8 @@ try {
                 if ((Get-FileHash -LiteralPath $tmp).Hash -ne $item.sha256) {throw '临时资源校验失败'}
                 $argsList+="/resource:$tmp,$($item.file)"
             }
-            if($staged.Count -ne 3) { throw '90HX 固件清单不完整' }
-            Write-Host '[OK] 90HX 三个历史资源已校验。已核对 40HX v2.5.1 独立固件和许可。'
+            if($staged.Count -ne $(if($Windows40Path){5}else{3})) { throw '90HX 固件清单不完整' }
+            Write-Host '[OK] 90HX 三个历史资源已校验。已核对 40HX v3.0.0 固件、两项 Windows 组件和许可。'
         } finally { $archive.Dispose() }
     }
     & $csc $argsList

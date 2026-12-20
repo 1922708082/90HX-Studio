@@ -60,7 +60,7 @@ namespace CMP90HXToolbox
             if (action == null) return 0;
             // factory.reset 和 unlock.install/rollback 同组：都会改 BCD/ESP，
             // 两边并发执行等于两串 bcdedit 交错，可以把 BCD 写坏。
-            if (action == "unlock.install40" || action == "unlock.remove40" || action == "power.disable" || action == "unlock.install" || action == "unlock.rollback" || action == "factory.reset" || action == "spoof.apply" || action == "spoof.restore" || action == "snapshot.restore") return 1;
+            if (action == "unlock.gen3" || action == "unlock.bench40" || action == "unlock.install40" || action == "unlock.remove40" || action == "power.disable" || action == "unlock.install" || action == "unlock.rollback" || action == "factory.reset" || action == "spoof.apply" || action == "spoof.restore" || action == "snapshot.restore") return 1;
             if (action == "dlss.deploy" || action == "dlss.remove" || action == "dlss.checkUpdate") return 2;
             if (action == "update.download" || action == "update.apply" || action == "update.check" || action == "settings.save") return 3;
             return 0;
@@ -970,6 +970,29 @@ namespace CMP90HXToolbox
                         }
                         catch (Exception ex) { LogCrash("调度退出失败", ex); }
                     }));
+                    return;
+                }
+                else if (action == "unlock.gen3" || action == "unlock.bench40")
+                {
+                    bool train=action=="unlock.gen3";
+                    string key=Field(payload,"deviceKey");
+                    if(Field(payload,"cardType")!="40HX" || Field(payload,"intent")!=(train?"request-gen3":"cuda-check") ||
+                       !System.Text.RegularExpressions.Regex.IsMatch(key??"","^[A-F0-9]{64}$") ||
+                       !StudioInfo.FirmwareAvailable("40HX")) {
+                        ReplyFail(id,action,"VALIDATION_FAILED","请重新核对 40HX 设备。");return;
+                    }
+                    if(!TryEnterGroup(action,id)) { ReplyFail(id,action,"BUSY",BusyMessage(action));return; }
+                    string rid=id;
+                    Task.Run(delegate {
+                        try {
+                            LogInfo(train?"40HX 正在向驱动请求 PCIe Gen3":"40HX 正在执行 CUDA 算力与链路测试");
+                            object result=FortyTools.Run(train,key);
+                            ReplyDataJson(rid,action,StudioInfo.Json(result));
+                        } catch(Exception ex) {
+                            LogInfo("40HX 操作未完成 "+ex.Message);
+                            ReplyFail(rid,action,"VALIDATION_FAILED",ex.Message);
+                        }
+                    });
                     return;
                 }
                 else if (action == "unlock.install40" || action == "unlock.remove40")

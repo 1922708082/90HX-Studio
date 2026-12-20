@@ -24,14 +24,29 @@ class ReadOnly
         Check(!Array.Exists(product.GetManifestResourceNames(),s=>s=="assets.zip"),"unverified resource embedded");
         Check(!(bool)Call("StudioInfo","FirmwareAvailable","50HX"),"no 50HX");
         Check((bool)Call("StudioInfo","FirmwareAvailable","40HX")==!preview,"40HX manifest");
-        foreach(string action in new[]{"unlock.install40","unlock.remove40","unlock.install","unlock.rollback","factory.reset"}) {
+        foreach(string action in new[]{"unlock.gen3","unlock.bench40","unlock.install40","unlock.remove40","unlock.install","unlock.rollback","factory.reset"}) {
             Check(!(bool)Call("WebShellWindow","PreviewAction",action),"preview write");
             Check((int)Call("WebShellWindow","GroupOf",action)==1,"write serialization");
         }
         Check((bool)Call("WebShellWindow","PreviewAction","unlock.query40"),"preview query");
+        string report=@"{""schema"":""40hxcheck/v2"",""gpu"":{""cmp40hx_present"":true,""bdf"":""0A:00.0"",""gsp"":""ON""},""gpus"":[{""bdf"":""0A:00.0"",""compute"":{""measured"":true,""unlocked"":true,""dp4a_tops"":12.4,""wmma_fp16_tflops"":16.2},""pcie"":{""measured"":true,""link_speed_gen"":3,""link_width"":8},""rebar"":{""measured"":true,""enabled"":false,""bar1_mib"":256}}]}";
+        string parsed=(string)Call("StudioInfo","Json",Call("FortyTools","Parse",report,"0000:0a:00.0"));
+        Check(parsed.Contains("\"gen\":3") && parsed.Contains("\"width\":8") && parsed.Contains("\"int8\":12.4") &&
+              parsed.Contains("\"fp16\":16.2") && parsed.Contains("\"barMiB\":256"),"JSON diagnostic");
+        foreach(string bad in new[]{report.Replace("v2","v1"),report.Replace("0A:00","0B:00"),report.Replace("true","false"),"{}"}) {
+            bool rejected=false;
+            try { Call("FortyTools","Parse",bad,"0000:0A:00.0"); }
+            catch(TargetInvocationException ex) { rejected=ex.InnerException is InvalidDataException; }
+            Check(rejected,"diagnostic identity");
+        }
+        Console.WriteLine("40HX v3 diagnostics and PCI identity checks passed");
         Check((bool)Call("StudioInfo","FirmwareAvailable","90HX")==!preview,"90HX manifest");
         foreach(string name in product.GetManifestResourceNames()) {
             string lower=name.ToLowerInvariant();
+            if(name=="cmp40hx/40HXInstaller.exe" || name=="cmp40hx/40HXCheck.exe") {
+                Check(!preview,"unexpected preview helper");
+                continue;
+            }
             Check(!lower.EndsWith(".sys") && !lower.EndsWith(".exe") && !lower.EndsWith(".bat") && !lower.EndsWith(".ps1") && !lower.EndsWith(".cmd") && !lower.EndsWith(".b64") && !lower.StartsWith("40hx/"),"external toolkit");
             if(lower.EndsWith(".efi")) Check(!preview && (name=="cmp40hx/40HXUNLK.EFI" || name=="mode1/NVPermissiveCompat.efi" || name=="mode2/Shell.efi" || name=="mode2/NVPermissiveEFI.efi"),"unexpected EFI");
             if(name.EndsWith(".efi")) Check(!preview && ((byte[])Call("NativeCore","GetPackagedResource",name)).Length>0,"firmware resource");
@@ -43,14 +58,20 @@ class ReadOnly
                 using(var sha=System.Security.Cryptography.SHA256.Create())
                 using(var sums=new StreamReader(zip.GetEntry("SHA256SUMS.txt").Open())) {
                     var hash=BitConverter.ToString(sha.ComputeHash(file)).Replace("-","").ToLowerInvariant();
-                    Check(hash=="6971f41079fcb76d48e0c48261bb4240d07f789f9165b116505215916cdfa16b" && sums.ReadLine()==hash+"  40HXUNLK.EFI","40HX digest");
+                    Check(hash=="ae14253106c704a6f467ed147aafd52da20021b42defdab4f10704c90362f055" && sums.ReadLine()==hash+"  40HXUNLK.EFI","40HX digest");
                 }
             }
+            foreach(bool train in new[]{true,false}) {
+                var binary=(byte[])Call("FortyTools","Resource",train);
+                Check((bool)Call("FortyTools","Valid",train,binary),"v3 helper");
+                binary[43]^=1;
+                Check(!(bool)Call("FortyTools","Valid",train,binary),"v3 helper tamper");
+            }
             var bytes=(byte[])Call("StudioInfo","Firmware40");
-            Check(bytes.Length==585184 && (bool)Call("FortyBoot","ValidImage",bytes),"pinned EFI");
+            Check(bytes.Length==434176 && (bool)Call("FortyBoot","ValidImage",bytes),"pinned EFI");
             bytes[123]^=8;
             Check(!(bool)Call("FortyBoot","ValidImage",bytes),"reject tampered EFI");
-            Console.WriteLine("40HX v2.5.1 resource, export and tamper checks passed");
+            Console.WriteLine("40HX v3.0.0 resource, export and tamper checks passed");
         } else {
             bool denied=false;
             try {Call("StudioInfo","Create40Archive");}catch(TargetInvocationException e){denied=e.InnerException is InvalidDataException;}

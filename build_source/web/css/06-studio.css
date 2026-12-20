@@ -78,10 +78,18 @@ body.window-moving .content-area, body.window-moving .titlebar { backdrop-filter
 #unlockToolRow { flex-wrap:wrap }
 #unlockToolRow > div { flex-wrap:wrap }
 #query40Result { line-height:1.6; flex:1 1 290px; overflow-wrap:anywhere; user-select:text }
-#steps40 { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:22px }
-#steps40 > div + div { border-left:1px solid var(--border-soft);padding-left:20px }
-#steps40 strong { display:block;color:var(--accent);font-size:13px;margin:2px 0 7px }
-#steps40 span, #note40 { font-size:12.5px;color:var(--text-sub);line-height:1.7 }
+#guide40 .card-title { margin-bottom:12px }
+#metrics40 { display:grid;grid-template-columns:1.15fr 1fr 1fr 1fr; gap:12px; font-size:12px; color:var(--text-sub) }
+#metrics40 > div { background:var(--card-sub-bg); padding:12px 14px; border-radius:10px; border:1px solid var(--divider-line) }
+#metrics40 strong { display:block; font-size:17px; font-variant-numeric:tabular-nums; margin:5px 0; color:var(--text-main) }
+#metrics40 small { font-size:11.5px }
+#metrics40 .passed { color:var(--sidebar-btn-active) }
+#lanes40 { display:grid;grid-template-columns:repeat(16,1fr);gap:3px;margin:4px 0 6px }
+#lanes40 i { height:5px; background:var(--divider-line);border-radius:2px }
+#lanes40 i.lit { background:var(--accent);box-shadow:0 0 6px rgba(var(--accent-rgb),.24) }
+#actions40 { display:flex;gap:10px;align-items:center;margin-top:14px }
+#outcome40 { flex:1; line-height:1.6;color:var(--text-main);font-size:12.5px }
+#note40 { font-size:12px;color:var(--text-sub);line-height:1.7 }
 #note40 { margin:14px 0 0; padding-top:10px; border-top:1px solid var(--border-soft) }
 #unlockLatchBox .latch-desc { flex:1 1 350px }
 #unlockActionSummaryText { font-size:12.5px; line-height:1.6; overflow-wrap:anywhere }

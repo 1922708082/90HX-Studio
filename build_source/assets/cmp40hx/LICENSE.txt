@@ -1,5 +1,6 @@
 MIT License
 
+Copyright (c) 2026 Cyridd
 Copyright (c) 2026 the CMP40HX-Unlock authors (GitHub: PZH1gdmu)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

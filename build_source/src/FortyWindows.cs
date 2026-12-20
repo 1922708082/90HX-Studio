@@ -17,6 +17,7 @@ namespace CMP90HXToolbox
         const string EntryName="Boot4A40";
         readonly byte[] disk,entry,order;
         string drive;
+        bool removing;
         internal sealed class Report {
             public string result {get;set;}
             public string reason {get;set;}
@@ -26,6 +27,8 @@ namespace CMP90HXToolbox
             public bool knownEntry {get;set;}
             public bool canRemove {get;set;}
             public bool canInstall {get;set;}
+            public bool canTrain {get;set;}
+            public FortyTools.Link link {get;set;}
         }
 
         // 在单独的线程令牌上申请 Windows 固件环境权限，退出后立即释放。
@@ -178,6 +181,7 @@ namespace CMP90HXToolbox
                 (String.IsNullOrEmpty(version)?"":" · VBIOS "+version);
             if(issue!="") return issue;
             r.deviceKey=card.Key;
+            r.link=Telemetry.FortyLink(card);
             return FortyBoot.CheckVbios(version);
         }
         internal static Report Inspect()
@@ -193,6 +197,7 @@ namespace CMP90HXToolbox
                     var t=new FortyWindows();
                     r.knownEntry=t.Entry()!=null;
                     r.pending=t.Next()==FortyBoot.Slot;
+                    r.canTrain=!r.pending && issue=="";
                     r.canRemove=r.knownEntry || (r.deviceKey!=null && !r.pending);
                     if(r.pending) r.reason="已安排下次启动。请保存工作并完整关机再开机，实际效果需另行验证。";
                     else if(issue=="") {
@@ -207,6 +212,14 @@ namespace CMP90HXToolbox
                 if(r.knownEntry) r.canRemove=true;
             }
             return r;
+        }
+        internal static void RequireNoPending40()
+        {
+            Firmware(delegate {
+                var t=new FortyWindows();
+                Check(t.Next()!=FortyBoot.Slot,"请先完成或撤销 40HX 下次启动安排。");
+                return true;
+            });
         }
         internal static void Guard90()
         {
@@ -263,7 +276,12 @@ namespace CMP90HXToolbox
             string file=drive+FortyBoot.ImagePath;
             if(!Exists(Path.GetDirectoryName(file))) return false;
             if(!Exists(file)) return false;
-            Check(new FileInfo(file).Length==585184 && FortyBoot.ValidImage(File.ReadAllBytes(file)),
+            long length=new FileInfo(file).Length;
+            if(length==585184 && FortyBoot.Matches(File.ReadAllBytes(file),585184,FortyBoot.LegacyDigest)) {
+                Check(removing,"检测到已部署的 v2.5.1，请先点「撤销与清理」，再安排 v3.0.0。");
+                return true;
+            }
+            Check(length==434176 && FortyBoot.ValidImage(File.ReadAllBytes(file)),
                 "专属目录内已有不同文件，保留原件并停止操作。");
             return true;
         }
@@ -303,17 +321,20 @@ namespace CMP90HXToolbox
             try {
                 VerifyDrive();
                 if(remove) {
+                    removing=true;
                     FortyBoot.Remove(this,entry);
                     return "40HX 下次启动安排和本工具的 EFI 文件已清理。";
                 }
                 Check(!Exists(drive+@"\EFI\40HX\40HXUNLK.EFI") && !Exists(drive+@"\EFI\Boot\bootx64.efi.40hx.bak")
                     && !Exists(drive+@"\EFI\Boot\bootx64.efi.90hx.bak"),"发现其他版本的显卡引导文件，未覆盖。");
+                Check(!Exists(drive+@"\EFI\40HX\REBAR.CFG") && !Exists(drive+@"\EFI\40HX\GEN3.CFG"),
+                    "检测到其他工具的 ReBAR 或 Gen3 策略，请先用原工具恢复默认设置。");
                 var r=new Report();
                 string issue=InspectDevice(r);
                 Check(issue=="" && r.deviceKey==deviceKey,"显卡已变化或状态异常，请重新检测。");
                 CheckInstall();
                 FortyBoot.Install(this,entry);
-                return "已核对 40HX 下次启动安排。请完全关机再开机，未验证实际算力。";
+                return "已安排 v3.0.0 单次启动。请完整关机再开机，再回到本页检查链路和算力。";
             } finally {
                 if(!MountCommand(letter,false))
                     throw new IOException("临时挂载 "+letter+" 未解除，请先复查引导状态，勿重复写入。");

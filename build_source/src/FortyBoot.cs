@@ -10,7 +10,9 @@ namespace CMP90HXToolbox
     // 不替换 bootmgfw.efi / bootx64.efi，不改 BootOrder，也不接收外部路径。
     internal static class FortyBoot
     {
-        internal const string Digest="6971F41079FCB76D48E0C48261BB4240D07F789F9165B116505215916CDFA16B";
+        internal const string Digest="AE14253106C704A6F467ED147AAFD52DA20021B42DEFDAB4F10704C90362F055";
+        // 旧固件只可识别及撤销，不再允许作为新安排执行。
+        internal const string LegacyDigest="6971F41079FCB76D48E0C48261BB4240D07F789F9165B116505215916CDFA16B";
         internal const string ImagePath=@"\EFI\HXStudio40\40HXUNLK.EFI";
         internal const string WindowsPath=@"\EFI\Microsoft\Boot\bootmgfw.efi";
         internal const ushort Slot=0x4A40;
@@ -18,9 +20,13 @@ namespace CMP90HXToolbox
 
         internal static bool ValidImage(byte[] data)
         {
-            if(data==null || data.Length!=585184) return false;
+            return Matches(data,434176,Digest);
+        }
+        internal static bool Matches(byte[] data,int length,string digest)
+        {
+            if(data==null || data.Length!=length) return false;
             using(var sha=SHA256.Create())
-                return BitConverter.ToString(sha.ComputeHash(data)).Replace("-","")==Digest;
+                return BitConverter.ToString(sha.ComputeHash(data)).Replace("-","")==digest;
         }
 
         // 只接受规范 HD(GPT)/File(Windows)/End 的 Windows Boot Manager。

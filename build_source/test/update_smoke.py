@@ -35,10 +35,10 @@ with sync_playwright() as p:
         page.wait_for_function("a=>sent.some(m=>m.action===a)",arg=action,timeout=7500)
     def click(sel): page.click(sel)
     def visible(sel): return page.locator(sel).is_visible()
-    u=dict(currentVersion='7.1.1',latestVersion='7.2.0',origin='github',checkedAt='12:00',
+    u=dict(currentVersion='7.2.0',latestVersion='7.2.1',origin='github',checkedAt='12:00',
            size=6485504,hasUpdate=True,verified=False,signed=True,sha256='b'*64,
-           assetName='HX-Toolbox-v7.2.0.exe',releaseNotes='## 90HX Studio v7.2.0\n- 优化多显卡识别，改进实时温度与风扇转速显示。\n- 新增下载线路选择，支持自动切换镜像。\n- 修复部分设备上切换页面时的卡顿。')
-    evt('app.version',dict(version='7.1.1',preview=False))
+           assetName='HX-Toolbox-v7.2.1.exe',releaseNotes='## 90HX Studio v7.2.1\n- 优化多显卡识别，改进实时温度与风扇转速显示。\n- 新增下载线路选择，支持自动切换镜像。\n- 修复部分设备上切换页面时的卡顿。')
+    evt('app.version',dict(version='7.2.0',preview=False))
     evt('settings.state',dict(updateSource='auto'))
     saved=out/'ui.json'
     if saved.is_file():
@@ -101,10 +101,10 @@ with sync_playwright() as p:
     click('#btnUpdateCheck')
     response('update.check',False)
     assert not visible('#releaseDialog')
-    evt('update.state',dict(u,latestVersion='7.2.1',signed=False))
+    evt('update.state',dict(u,latestVersion='7.2.2',signed=False))
     assert not visible('#btnUpdateApply')
     click('#btnUpdateCheck')
-    newer=dict(u,latestVersion='7.2.1',releaseNotes='- 模拟版本说明\n- <img src=x onerror=alert(1)>')
+    newer=dict(u,latestVersion='7.2.2',releaseNotes='- 模拟版本说明\n- <img src=x onerror=alert(1)>')
     evt('update.state',newer)
     response('update.check')
     assert visible('#releaseDialog') and not page.locator('#releaseNotes img').count()
@@ -112,7 +112,7 @@ with sync_playwright() as p:
     evt('update.state',dict(newer,verified=True))
     response('update.download')
     check('update.apply')
-    assert count('update.apply')==1 and page.evaluate("sent.at(-1).payload.version==='7.2.1'")
+    assert count('update.apply')==1 and page.evaluate("sent.at(-1).payload.version==='7.2.2'")
     response('update.apply',data=dict(restarting=True))
     assert '重启' in page.inner_text('#releaseTitle') and not visible('#releaseGo')
     assert not errors,errors
