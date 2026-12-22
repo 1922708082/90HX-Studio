@@ -63,27 +63,99 @@ namespace CMP90HXToolbox
                 return BitConverter.ToString(sha.ComputeHash(data)).Replace("-","")==digest;
         }
 
-        // 只接受规范 HD(GPT)/File(Windows)/End 的 Windows Boot Manager。
-        // 不继承 OptionalData、附加参数或来自网页的设备路径。
+        // 按节点长度解析单一设备路径。只返回核验过的 HD 节点，忽略可选参数，
+        // 不把主板总线前缀、外部文件路径或附加参数复制到单次启动项。
         internal static byte[] WindowsDisk(byte[] option)
         {
-            const string error="无法确认标准 Windows UEFI 引导，已停止。";
-            if(option==null || option.Length<60 || (BitConverter.ToUInt32(option,0)&1)==0)
-                throw new InvalidDataException(error);
+            if(option==null) throw new InvalidDataException("启动项不存在。");
+            if(option.Length<8 || option.Length>65536) throw new InvalidDataException("启动项长度异常。");
+            if((BitConverter.ToUInt32(option,0)&0x1f01)!=1) throw new InvalidDataException("启动项未启用或不是引导项。");
             int n=BitConverter.ToUInt16(option,4),p=6;
             while(p+2<=option.Length && BitConverter.ToUInt16(option,p)!=0) p+=2;
             p+=2;
-            if(n<52 || p+n>option.Length || option[p]!=4 || option[p+1]!=1 ||
-                BitConverter.ToUInt16(option,p+2)!=42 || option[p+40]!=2 || option[p+41]!=2 ||
-                BitConverter.ToUInt32(option,p+4)==0 || BitConverter.ToUInt64(option,p+8)==0 ||
-                BitConverter.ToUInt64(option,p+16)==0 || DiskId(option.Skip(p).Take(42).ToArray())==Guid.Empty)
-                throw new InvalidDataException(error);
-            int f=p+42, end=p+n-4;
-            if(option[f]!=4 || option[f+1]!=4 || BitConverter.ToUInt16(option,f+2)!=end-f ||
-                BitConverter.ToUInt32(option,end)!=0x0004ff7f ||
-                !String.Equals(Encoding.Unicode.GetString(option,f+4,end-f-4),WindowsPath+"\0",StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException(error);
-            return option.Skip(p).Take(42).ToArray();
+            if(n<4 || p+n>option.Length) throw new InvalidDataException("启动项描述或设备路径不完整。");
+            int end=p+n;
+            byte[] hd=null;
+            var path=new StringBuilder();
+            while(p+4<=end) {
+                int type=option[p],sub=option[p+1],size=BitConverter.ToUInt16(option,p+2);
+                if(size<4 || size>end-p) throw new InvalidDataException("设备路径节点长度异常。");
+                if(type==0x7f) {
+                    if(sub!=0xff || size!=4 || p+size!=end) throw new InvalidDataException("存在多条设备路径或结束节点异常。");
+                    if(hd==null) throw new InvalidDataException("启动项未提供 GPT 分区标识。");
+                    if(!String.Equals(path.ToString(),WindowsPath,StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("启动文件不是标准 Windows Boot Manager。");
+                    return hd;
+                }
+                if(hd==null && type>=1 && type<=3) {
+                    // PCI / ACPI / SATA / NVMe 等前缀不用于推断分区身份。
+                    if(size==4 || (type==1 && sub==1 && size!=6) || (type==2 && sub==1 && size!=12) ||
+                        (type==3 && sub==0x12 && size!=10) || (type==3 && sub==0x17 && size!=16))
+                        throw new InvalidDataException("硬件设备路径长度异常。");
+                } else if(type==4 && sub==1 && hd==null) {
+                    if(size!=42 || option[p+40]!=2 || option[p+41]!=2)
+                        throw new InvalidDataException("启动分区不是带 GUID 的 GPT 分区。");
+                    hd=option.Skip(p).Take(42).ToArray();
+                    if(BitConverter.ToUInt32(hd,4)==0 || BitConverter.ToUInt64(hd,8)==0 ||
+                       BitConverter.ToUInt64(hd,16)==0 || DiskId(hd)==Guid.Empty)
+                        throw new InvalidDataException("GPT 分区标识或位置缺失。");
+                } else if(type==4 && sub==4 && hd!=null) {
+                    if(size<8 || size%2!=0 || BitConverter.ToUInt16(option,p+size-2)!=0)
+                        throw new InvalidDataException("启动文件路径格式异常。");
+                    string part=Encoding.Unicode.GetString(option,p+4,size-6);
+                    if(part.IndexOf('\0')>=0) throw new InvalidDataException("启动文件路径包含空字符。");
+                    if(path.Length>0) {
+                        bool left=path[path.Length-1]=='\\',right=part[0]=='\\';
+                        if(left && right) part=part.Substring(1);
+                        if(!left && !right) path.Append('\\');
+                    }
+                    path.Append(part);
+                } else throw new InvalidDataException("设备路径缺少 GPT 分区或含有不支持的节点。");
+                p+=size;
+            }
+            throw new InvalidDataException("设备路径缺少结束节点。");
+        }
+
+        internal sealed class Manager {
+            internal ushort Id;
+            internal byte[] Disk,Raw;
+            internal string Name { get {return "Boot"+Id.ToString("X4");} }
+        }
+        internal static Manager ResolveManager(byte[] order,ushort? current,Guid esp,Func<ushort,byte[]> read)
+        {
+            Require(order!=null && order.Length>=2 && order.Length%2==0 && order.Length<=512,"无法核对主板启动列表。");
+            Require(esp!=Guid.Empty,"Windows 未报告有效的 EFI 系统分区标识。");
+            Manager match=null;
+            string reason=null;
+            bool otherDisk=false;
+            // 遍历 BootOrder，补查未列在其中的 BootCurrent。名称不参与身份判断。
+            int count=order.Length/2;
+            bool extra=current.HasValue && !Listed(order,current.Value);
+            for(int i=0;i<count+(extra?1:0);i++) {
+                ushort id=i<count ? BitConverter.ToUInt16(order,i*2) : current.Value;
+                byte[] raw=read(id),disk;
+                try { disk=WindowsDisk(raw); }
+                catch(InvalidDataException ex) {
+                    if(id==current) reason="当前 Boot"+id.ToString("X4")+" "+ex.Message;
+                    continue;
+                }
+                if(DiskId(disk)!=esp) {
+                    otherDisk=true;
+                    if(id==current) reason="当前 Windows 启动项与系统 EFI 分区标识不一致。";
+                    continue;
+                }
+                if(match!=null) Require(match.Disk.SequenceEqual(disk),"同一 EFI 分区的启动项位置不一致，请核对磁盘配置。");
+                if(match==null || id==current) match=new Manager{Id=id,Disk=disk,Raw=raw};
+            }
+            Require(match!=null,reason ?? (otherDisk ? "仅找到其他磁盘的 Windows 引导，未匹配当前系统 EFI 分区。" :
+                "启动列表中没有可核对的 Windows Boot Manager，请检查 UEFI 启动项。"));
+            return match;
+        }
+        internal static void CheckCurrent(Manager manager,ushort? current,ushort slot,byte[] actual,byte[] expected) {
+            Require(current.HasValue,"主板未提供 BootCurrent，无法确认本次启动来源。");
+            if(current==slot && Ours(actual,expected)) return;
+            Require(current==manager.Id,"当前 Boot"+current.Value.ToString("X4")+" 与系统 EFI 分区匹配的 Windows 引导 "+
+                manager.Name+" 不同，请确认是否通过第三方引导启动。");
         }
         internal static Guid DiskId(byte[] disk) { return new Guid(disk.Skip(24).Take(16).ToArray()); }
 

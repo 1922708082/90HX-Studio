@@ -69,6 +69,64 @@ namespace CMP90HXToolbox
                 return s.ToArray();
             }
         }
+        static byte[] FullPath(byte[] prefix,byte[] disk,params string[] parts) {
+            using(var s=new MemoryStream())
+            using(var w=new BinaryWriter(s)) {
+                w.Write(1u);w.Write((ushort)0);w.Write((ushort)0);
+                w.Write(prefix);w.Write(disk);
+                foreach(var part in parts) {
+                    byte[] path=Encoding.Unicode.GetBytes(part+"\0");
+                    w.Write((ushort)0x0404);w.Write((ushort)(4+path.Length));w.Write(path);
+                }
+                w.Write(0x0004ff7fu);
+                var size=(ushort)(s.Length-8);
+                w.Write(0x12345678u);
+                s.Position=4;w.Write(size);
+                return s.ToArray();
+            }
+        }
+        static void TestSelection(byte[] disk,byte[] origin) {
+            byte[] bus={2,1,12,0,0,0,0,0,0,0,0,0,1,1,6,0,0,1};
+            byte[] nvme={3,0x17,16,0,1,0,0,0,0,0,0,0,0,0,0,0};
+            byte[] sata={3,0x12,10,0,0,0,0,0,0,0};
+            var full=FullPath(bus.Concat(nvme).ToArray(),disk,@"\efi\Microsoft",@"Boot\BOOTMGFW.EFI");
+            Assert(FortyBoot.WindowsDisk(full).SequenceEqual(disk),"ACPI PCI NVMe split path");
+            Assert(FortyBoot.WindowsDisk(FullPath(bus.Concat(sata).ToArray(),disk,@"\EFI\",@"\Microsoft\Boot\bootmgfw.efi")).SequenceEqual(disk),"SATA join");
+            for(int n=0;n<full.Length-4;n++) {
+                byte[] cut=full.Take(n).ToArray();
+                Fails(delegate{FortyBoot.WindowsDisk(cut);});
+            }
+            foreach(int index in new[]{0,4,10,22,28,44,full.Length-7}) {
+                var invalid=(byte[])full.Clone();invalid[index]=0;
+                Fails(delegate{FortyBoot.WindowsDisk(invalid);});
+            }
+            Fails(delegate{FortyBoot.WindowsDisk(FullPath(bus,disk,FortyBoot.WindowsPath+"\0other"));});
+            Fails(delegate{FortyBoot.WindowsDisk(FullPath(bus,disk,@"\EFI\Microsoft\Boot\..\bootmgfw.efi"));});
+            Fails(delegate{FortyBoot.WindowsDisk(FullPath(disk,disk,FortyBoot.WindowsPath));});
+            var esp=FortyBoot.DiskId(disk);
+            byte[] other=(byte[])disk.Clone();other[24]^=1;
+            var options=new Dictionary<ushort,byte[]> {
+                {1,new byte[]{0}}, {2,Manager(other,FortyBoot.WindowsPath)}, {3,full},{4,origin}
+            };
+            Func<ushort,byte[]> lookup=id=>options.ContainsKey(id)?options[id]:null;
+            byte[] order={9,0,1,0,2,0,3,0,4,0};
+            var result=FortyBoot.ResolveManager(order,3,esp,lookup);
+            Assert(result.Id==3 && result.Disk.SequenceEqual(disk),"skip stale first and other ESP");
+            Assert(FortyBoot.ResolveManager(order,4,esp,lookup).Id==4,"prefer current alias");
+            Assert(FortyBoot.ResolveManager(new byte[]{2,0},3,esp,lookup).Id==3,"extra BootCurrent");
+            Fails(delegate{FortyBoot.ResolveManager(order,3,Guid.NewGuid(),lookup);});
+            Fails(delegate{FortyBoot.ResolveManager(new byte[]{1,0},1,esp,lookup);});
+            Fails(delegate{FortyBoot.ResolveManager(order,null,Guid.Empty,lookup);});
+            var own=FortyBoot.Option(disk);
+            FortyBoot.CheckCurrent(result,3,0x4A40,null,own);
+            FortyBoot.CheckCurrent(result,0x4A40,0x4A40,own,own);
+            Fails(delegate{FortyBoot.CheckCurrent(result,0x4A40,0x4A40,origin,own);});
+            Fails(delegate{FortyBoot.CheckCurrent(result,null,0x4A40,null,own);});
+            Fails(delegate{FortyBoot.CheckCurrent(result,2,0x4A40,null,own);});
+            byte[] moved=(byte[])disk.Clone();moved[8]^=1;
+            options[4]=Manager(moved,FortyBoot.WindowsPath);
+            Fails(delegate{FortyBoot.ResolveManager(order,3,esp,lookup);});
+        }
         static void Main() {
             try { Run(); }
             catch(Exception e) { Console.WriteLine("断言 "+passed+" / "+e.GetType().Name+" / "+e.Message); Environment.ExitCode=1; }
@@ -78,6 +136,7 @@ namespace CMP90HXToolbox
             var disk=new byte[42];disk[0]=4;disk[1]=1;disk[2]=42;disk[4]=1;disk[9]=8;disk[18]=4;
             disk[40]=disk[41]=2;Guid.NewGuid().ToByteArray().CopyTo(disk,24);
             var origin=Manager(disk,FortyBoot.WindowsPath);
+            TestSelection(disk,origin);
             Assert(FortyBoot.WindowsDisk(origin).SequenceEqual(disk),"Windows ESP");
             for(int n=0;n<origin.Length-4;n++) {
                 byte[] cut=origin.Take(n).ToArray();

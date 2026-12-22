@@ -19,6 +19,9 @@ namespace CMP90HXToolbox
         string EntryName { get { return "Boot"+Slot.ToString("X4"); } }
         static byte[] ReadOption(ushort id) { return Read("Boot"+id.ToString("X4")); }
         readonly byte[] disk,entry,order;
+        readonly FortyBoot.Manager manager;
+        readonly ushort? bootCurrent;
+        static readonly Guid EspType=new Guid("c12a7328-f81f-11d2-ba4b-00a0c93ec93b");
         string drive;
         bool removing;
         internal sealed class Report {
@@ -96,8 +99,8 @@ namespace CMP90HXToolbox
         {
             var now=Read("BootOrder");
             Check(now!=null && order.SequenceEqual(now),"默认启动顺序已发生变化。");
-            var first=Read("Boot"+BitConverter.ToUInt16(order,0).ToString("X4"));
-            Check(disk.SequenceEqual(FortyBoot.WindowsDisk(first)),"默认 Windows 分区已变化。");
+            Check(Number("BootCurrent")==bootCurrent && FortyBoot.Ours(ReadOption(manager.Id),manager.Raw),
+                "本次启动来源或 "+manager.Name+" 内容已变化，请重新检测。");
         }
         public void AddEntry()
         {
@@ -108,6 +111,7 @@ namespace CMP90HXToolbox
         }
         public void Schedule()
         {
+            CheckOrder();
             Check(Next()==null && FortyBoot.Ours(Entry(),entry),"下次启动项已变化。");
             if(!SetFirmwareEnvironmentVariable("BootNext",Uefi,BitConverter.GetBytes(Slot),2))
                 throw new Win32Exception(Marshal.GetLastWin32Error(),"主板未接受下次启动请求。");
@@ -126,18 +130,43 @@ namespace CMP90HXToolbox
                 throw new Win32Exception(Marshal.GetLastWin32Error(),"无法移除 40HX 单次启动项。");
         }
 
+        // 只读查询 Windows 所用的系统 ESP。不能从系统盘盘符、磁盘顺序或启动项名称推断。
+        internal static Guid SystemEsp()
+        {
+            try {
+                Guid found=Guid.Empty;
+                var ids=new System.Collections.Generic.List<Guid>();
+                using(var query=new ManagementObjectSearcher(@"root\Microsoft\Windows\Storage",
+                    "SELECT Guid, GptType, IsSystem FROM MSFT_Partition")) {
+                    query.Options.Timeout=TimeSpan.FromSeconds(8);
+                    using(var rows=query.Get()) foreach(ManagementObject row in rows) using(row) {
+                        Guid type,id;
+                        if(!Guid.TryParse(row["Guid"] as string,out id) || id==Guid.Empty) continue;
+                        ids.Add(id);
+                        if(!Object.Equals(row["IsSystem"],true) ||
+                            !Guid.TryParse(row["GptType"] as string,out type) || type!=EspType) continue;
+                        Check(found==Guid.Empty,"Windows 报告了多个 EFI 系统分区，无法唯一定位。");
+                        found=id;
+                    }
+                }
+                Check(found!=Guid.Empty,"Windows 存储服务未找到当前系统使用的 GPT EFI 分区。");
+                Check(ids.Count(x=>x==found)==1,"检测到重复的 EFI 分区标识，请核对克隆磁盘。");
+                return found;
+            } catch(UnauthorizedAccessException) { throw new IOException("无权读取系统分区，请以管理员身份运行正式版。"); }
+              catch(ManagementException e) { throw new IOException("系统分区查询失败，请检查 Windows 存储服务（"+e.ErrorCode+"）。"); }
+        }
         FortyWindows()
         {
             order=Read("BootOrder");
             Check(order!=null && order.Length>=2 && order.Length%2==0 && order.Length<=512,"无法核对默认启动顺序。");
-            ushort first=BitConverter.ToUInt16(order,0);
-            var manager=ReadOption(first);
-            Check(!FortyBoot.ReferencesImage(manager),"40HX 已是默认启动项，请先核对 Windows Boot Manager。");
-            disk=FortyBoot.WindowsDisk(manager);
+            bootCurrent=Number("BootCurrent");
+            Check(!FortyBoot.ReferencesImage(ReadOption(BitConverter.ToUInt16(order,0))),"40HX 已是默认启动项，请先核对 Windows Boot Manager。");
+            manager=FortyBoot.ResolveManager(order,bootCurrent,SystemEsp(),ReadOption);
+            disk=manager.Disk;
             entry=FortyBoot.Option(disk);
-            Slot=FortyBoot.SelectSlot(order,Next(),Number("BootCurrent"),entry,ReadOption);
+            Slot=FortyBoot.SelectSlot(order,Next(),bootCurrent,entry,ReadOption);
             Registered=FortyBoot.Listed(order,Slot);
-            for(int i=2;i<order.Length;i+=2) {
+            for(int i=0;i<order.Length;i+=2) {
                 ushort id=BitConverter.ToUInt16(order,i);
                 if(id!=Slot) Check(!FortyBoot.ReferencesImage(ReadOption(id)),"发现其他启动项引用本工具固件，未更改。");
             }
@@ -149,7 +178,8 @@ namespace CMP90HXToolbox
             var actual=Entry();
             Check(actual==null || FortyBoot.Ours(actual,entry),"40HX 启动项已变化，请重新检测。");
             return Devices.Fingerprint(EntryName,Convert.ToBase64String(entry),
-                Convert.ToBase64String(order)+"|"+(actual!=null)+"|"+Next());
+                Convert.ToBase64String(order)+"|"+(actual!=null)+"|"+Next()+"|"+bootCurrent+"|"+
+                manager.Name+"|"+Convert.ToBase64String(manager.Raw));
         }
         static void CheckEncryption()
         {
@@ -182,10 +212,9 @@ namespace CMP90HXToolbox
             Check(Next()==null,"已有其他下次启动安排，不能覆盖。");
             var secure=Read("SecureBoot");
             Check(secure!=null && secure.Length==1 && secure[0]==0,"安全启动已开启或状态未知，不支持该未签名固件。");
-            ushort? current=Number("BootCurrent");
-            Check(current==BitConverter.ToUInt16(order,0) ||
-                  (current==Slot && FortyBoot.Ours(Entry(),entry)),"本次启动与默认 Windows 引导不一致。");
-            for(int i=2;i<order.Length;i+=2) {
+            CheckOrder();
+            FortyBoot.CheckCurrent(manager,bootCurrent,Slot,Entry(),entry);
+            for(int i=0;i<order.Length;i+=2) {
                 ushort id=BitConverter.ToUInt16(order,i);
                 byte[] raw=ReadOption(id);
                 if(id==Slot) {
@@ -236,7 +265,7 @@ namespace CMP90HXToolbox
                     else if(issue=="") {
                         t.CheckInstall();
                         r.canInstall=true;
-                        r.reason=(t.Registered ? "已核对并复用 "+t.EntryName+"，保留主板启动列表。" :
+                        r.reason="Windows 引导 "+t.manager.Name+" 已匹配系统 EFI 分区。"+(t.Registered ? "已核对并复用 "+t.EntryName+"，保留主板启动列表。" :
                             "单次启动将使用 "+t.EntryName+"。")+"请先备份并确认已启用 Above 4G Decoding。";
                     }
                     return true;
@@ -276,7 +305,7 @@ namespace CMP90HXToolbox
                 var bytes=new byte[256];
                 if(h.IsInvalid || !DeviceIoControl(h,0x70048,IntPtr.Zero,0,bytes,(uint)bytes.Length,out n,IntPtr.Zero)
                    || n<64 || BitConverter.ToUInt32(bytes,0)!=1 ||
-                   new Guid(bytes.Skip(32).Take(16).ToArray())!=new Guid("c12a7328-f81f-11d2-ba4b-00a0c93ec93b"))
+                   new Guid(bytes.Skip(32).Take(16).ToArray())!=EspType)
                     throw new IOException("挂载的分区不是可核对的 GPT 系统分区。");
                 return new Guid(bytes.Skip(48).Take(16).ToArray());
             }
@@ -359,6 +388,7 @@ namespace CMP90HXToolbox
             drive=letter;
             try {
                 VerifyDrive();
+                CheckOrder();
                 if(remove) {
                     removing=true;
                     HasImage(); // 清理前核对文件，避免先撤销引导再发现未知固件。

@@ -10,7 +10,15 @@ NVIDIA CMP 全系矿卡（30HX / 40HX / 50HX / 70HX / 90HX / 170HX）的一体�
 
 ---
 
-## v7.2.2 正式版
+## v7.2.3 正式版
+
+[下载 Windows x64 版](https://github.com/1922708082/90HX-Studio/releases/download/v7.2.3/HX-Toolbox-v7.2.3.exe) · [发布说明与 SHA-256](https://github.com/1922708082/90HX-Studio/releases/tag/v7.2.3)
+
+- 修复 40HX 因 Windows 引导不在首位、路径包含 PCI / SATA / NVMe 前缀或文件路径分段而被误拦的问题。
+- 核对本次启动来源和系统 EFI 分区。多盘环境中只匹配当前系统的分区标识，遇到冲突会提示原因并停止。不会改写默认启动顺序。
+- 保留 v3.1.0 固件。已完成模拟及只读测试，尚未实卡验证。使用前请阅读[操作和恢复说明](docs/40hx.md)。
+
+## v7.2.2 历史版本
 
 [下载 Windows x64 版](https://github.com/1922708082/90HX-Studio/releases/download/v7.2.2/HX-Toolbox-v7.2.2.exe) · [发布说明与 SHA-256](https://github.com/1922708082/90HX-Studio/releases/tag/v7.2.2)
 

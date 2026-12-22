@@ -211,7 +211,7 @@ def run(p):
         assert check('#btnUpdateApply').is_disabled()
         assert check('#cfgUpdateSource option').count()==4
         capture('update')
-        u=dict(samples['update.state'],latestVersion='7.2.3',hasUpdate=True,sha256='a'*64,checkedAt='12:00',origin='github',verified=True,signed=False)
+        u=dict(samples['update.state'],latestVersion='7.2.4',hasUpdate=True,sha256='a'*64,checkedAt='12:00',origin='github',verified=True,signed=False)
         evt('update.state',u)
         assert check('#btnUpdateApply').is_disabled()
         evt('update.state',dict(u,signed=True,verified=False))
@@ -226,7 +226,7 @@ def run(p):
         assert '安装并重启' in check('#btnUpdateApply').inner_text()
         evt('gpu.list',samples['gpu.list'])
         assert check('#btnUpdateApply').is_enabled()
-        evt('app.version',dict(version='7.2.2',preview=True))
+        evt('app.version',dict(version='7.2.3',preview=True))
         assert check('#btnUpdateApply').is_disabled() and not check('#releaseDot').is_visible()
         nav('unlock')
         page.click('.seg-btn[data-card="40HX"]')
