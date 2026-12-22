@@ -43,7 +43,7 @@ internal class DesktopSmoke
                 await Task.Delay(80);
             }
             if(loadedCore!=1) throw new Exception("WebView2.Core load count "+loadedCore);
-            await WaitFor("document.querySelector('#titlebarVersionBadge')?.textContent.includes('v7.2.1') && document.querySelector('#titlebarVersionBadge').textContent.includes('只读预览')==="+(preview?"true":"false"),"edition handshake");
+            await WaitFor("document.querySelector('#titlebarVersionBadge')?.textContent.includes('v7.2.2') && document.querySelector('#titlebarVersionBadge').textContent.includes('只读预览')==="+(preview?"true":"false"),"edition handshake");
             await WaitFor("document.querySelector('#deviceSelector option')?.innerText!=='读取设备中…' && document.querySelector('#heroGpuDisplayName').textContent!=='未知显卡设备'","actual device snapshot",15000);
             await WaitFor("document.querySelector('#gpu3dCard').style.transform.length>0","GPU animation started");
             Console.WriteLine("Temperature "+await Js("document.querySelector('#textGpuTemp').textContent"));

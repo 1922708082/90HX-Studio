@@ -187,26 +187,26 @@ try {
         try {
             $items=Get-Content -Raw -LiteralPath "$srcRoot/assets/firmware.json" | ConvertFrom-Json
             $expectedNames=@('mode1/NVPermissiveCompat.efi','mode2/Shell.efi','mode2/NVPermissiveEFI.efi')
-            $current40=@($items | Where-Object { $_.card -ceq '40HX' -and $_.file -ceq 'cmp40hx/40HXUNLK.EFI' -and $_.usage -ceq 'boot-once' -and $_.version -ceq '3.0.0' })
+            $current40=@($items | Where-Object { $_.card -ceq '40HX' -and $_.file -ceq 'cmp40hx/40HXUNLK.EFI' -and $_.usage -ceq 'boot-once' -and $_.version -ceq '3.1.0' })
             if ($items.Count -ne 4 -or $current40.Count -ne 1) { throw '固件清单不完整' }
             $efi40=Join-Path $srcRoot 'assets/cmp40hx/40HXUNLK.EFI'
             $license40=Join-Path $srcRoot 'assets/cmp40hx/LICENSE.txt'
             if ((Get-FileHash -LiteralPath $efi40).Hash -ne $current40[0].sha256 -or
-                $current40[0].sha256 -cne 'AE14253106C704A6F467ED147AAFD52DA20021B42DEFDAB4F10704C90362F055' -or
+                $current40[0].sha256 -cne 'D38EFFEE0A36E674778C3251F19492B3DFCB5D08E06911FE421BB06A6620E8F0' -or
                 (Get-Content -Raw -LiteralPath $license40) -notmatch 'PZH1gdmu') {throw '40HX 固件摘要或许可不符'}
             $argsList+="/resource:$efi40,cmp40hx/40HXUNLK.EFI"
             $argsList+="/resource:$srcRoot/assets/cmp40hx/LICENSE.txt,cmp40hx/LICENSE.txt"
             $tools40=@{
-                '40HXInstaller.exe'='C5D9EEF163B22F1255C23FCEB548D66DFA25B1EE2F00EA4E27DBF20652C02BB1'
-                '40HXCheck.exe'='22CA6B7D6F763CFC724ABB9D7D569E46E746A80B4A6301C69BB6E809DC1A21CF'
+                '40HXInstaller.exe'='7C1D00E0A4A3AC7A549AEAC75EA3316FD245DE26C4E514A93B2BEE032453960C'
+                '40HXCheck.exe'='E8D287FA82891DF89AD0A07F5C0137A4B7B23FDD9B8DDF2733E416C794CDBAD9'
             }
             # 允许直接使用官方 ZIP 构建，不执行安装器或归档内脚本。
             $package40=$null
             try {
                 if($Windows40Path) {
                     $path40=(Resolve-Path -LiteralPath $Windows40Path).Path
-                    if((Get-FileHash -LiteralPath $path40).Hash -cne '33E913C922376634B0AA2EF4D49084FDE066D3E03B4B63C99B4722052586318D') {
-                        throw '40HX v3.0.0 上游归档校验失败'
+                    if((Get-FileHash -LiteralPath $path40).Hash -cne '676DF045C2E417544DA6CDF65C34E2E8C0E17F620010CCF7C9A862AFA52137F5') {
+                        throw '40HX v3.1.0 上游归档校验失败'
                     }
                     $package40=[IO.Compression.ZipFile]::OpenRead($path40)
                 }
@@ -238,7 +238,7 @@ try {
                 $argsList+="/resource:$tmp,$($item.file)"
             }
             if($staged.Count -ne $(if($Windows40Path){5}else{3})) { throw '90HX 固件清单不完整' }
-            Write-Host '[OK] 90HX 三个历史资源已校验。已核对 40HX v3.0.0 固件、两项 Windows 组件和许可。'
+            Write-Host '[OK] 90HX 三个历史资源已校验。已核对 40HX v3.1.0 固件、两项 Windows 组件和许可。'
         } finally { $archive.Dispose() }
     }
     & $csc $argsList

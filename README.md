@@ -10,12 +10,20 @@ NVIDIA CMP 全系矿卡（30HX / 40HX / 50HX / 70HX / 90HX / 170HX）的一体�
 
 ---
 
-## v7.2.1 正式版
+## v7.2.2 正式版
+
+[下载 Windows x64 版](https://github.com/1922708082/90HX-Studio/releases/download/v7.2.2/HX-Toolbox-v7.2.2.exe) · [发布说明与 SHA-256](https://github.com/1922708082/90HX-Studio/releases/tag/v7.2.2)
+
+- 更新至 [CMP 40HX v3.1.0](https://github.com/Cyridd/cmpunlocker/releases/tag/v3.1.0)。Gen3 阶段增加光追支持，当前工具箱未实卡验证。不能用 PCIe 速率判断光追是否生效。
+- 修复主板已登记 Boot4A40 时的编号误判。复用内容完全一致的非首位启动项，其他程序占用编号时寻找空位，保留默认启动顺序。
+- 修复对 VBIOS 90.06.67.00.06 的误拦。仍须核对设备、驱动和引导环境。已使用 v3.0.0 或 v2.5.1 的用户，请先阅读[旧版迁移与操作说明](docs/40hx.md)。
+
+## v7.2.1 历史版本
 
 [下载 Windows x64 版](https://github.com/1922708082/90HX-Studio/releases/download/v7.2.1/HX-Toolbox-v7.2.1.exe) · [发布说明与 SHA-256](https://github.com/1922708082/90HX-Studio/releases/tag/v7.2.1)
 
 - 修复 40HX 检测完成后自动合盖、开盖后按钮持续置灰的问题。点击「检查解锁条件」可复查原因，条件满足后仍需明确确认。
-- [v7.2.0 原版](https://github.com/1922708082/90HX-Studio/releases/tag/v7.2.0) 保留下载，推荐使用 v7.2.1。
+- [v7.2.0 原版](https://github.com/1922708082/90HX-Studio/releases/tag/v7.2.0) 保留下载。
 
 - 已使用 v2.5.1 单次引导的用户，请先在「固件解锁 → 40HX」撤销并清理旧安排，再启用新版。升级工具箱本身不会修改引导。
 
@@ -144,7 +152,7 @@ python.exe -X utf8 .\build_source\test\ui_smoke.py
 
 预览版无需 assets.zip。最后一项页面测试需要本机安装 Playwright Python 包和 Edge。构建会合并网页、检查脚本语法和前后端契约，再生成根目录下的单个 EXE。只有显式使用 -CopyToDesktop 才会复制到桌面。
 
-完整版构建需要匹配 build_source/assets.sha256 的旧版资源包和[上游 Windows v3.0.0 归档](https://github.com/Cyridd/cmpunlocker/releases/download/v3.0.0/CMP40HX-Windows-v3.0.0.zip)。使用 -Windows40Path 指定 ZIP 路径，构建过程会核对整包和两个 EXE 的摘要。文件摘要只能标识内容，不能排除旧资源本身的问题。
+完整版构建需要匹配 build_source/assets.sha256 的旧版资源包和[上游 Windows v3.1.0 归档](https://github.com/Cyridd/cmpunlocker/releases/download/v3.1.0/CMP40HX-Windows-v3.1.0.zip)。使用 -Windows40Path 指定 ZIP 路径，构建过程会核对整包和两个 EXE 的摘要。文件摘要只能标识内容，不能排除旧资源本身的问题。
 
 ---
 

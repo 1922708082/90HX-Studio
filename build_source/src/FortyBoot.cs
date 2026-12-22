@@ -10,17 +10,51 @@ namespace CMP90HXToolbox
     // 不替换 bootmgfw.efi / bootx64.efi，不改 BootOrder，也不接收外部路径。
     internal static class FortyBoot
     {
-        internal const string Digest="AE14253106C704A6F467ED147AAFD52DA20021B42DEFDAB4F10704C90362F055";
+        internal const string Digest="D38EFFEE0A36E674778C3251F19492B3DFCB5D08E06911FE421BB06A6620E8F0";
         // 旧固件只可识别及撤销，不再允许作为新安排执行。
+        internal const string PreviousDigest="AE14253106C704A6F467ED147AAFD52DA20021B42DEFDAB4F10704C90362F055";
         internal const string LegacyDigest="6971F41079FCB76D48E0C48261BB4240D07F789F9165B116505215916CDFA16B";
         internal const string ImagePath=@"\EFI\HXStudio40\40HXUNLK.EFI";
         internal const string WindowsPath=@"\EFI\Microsoft\Boot\bootmgfw.efi";
-        internal const ushort Slot=0x4A40;
+        internal const ushort FirstSlot=0x4A40,LastSlot=0x4A4F;
+        internal static bool Candidate(ushort? slot) {
+            return slot>=FirstSlot && slot<=LastSlot;
+        }
+        internal static bool Listed(byte[] order,ushort slot) {
+            for(int i=0;i<order.Length;i+=2)
+                if(BitConverter.ToUInt16(order,i)==slot) return true;
+            return false;
+        }
+        // 固件可能把曾用过的 Boot#### 收入 BootOrder。先找完全匹配的旧项，
+        // 再选没有任何引用的空编号。任何外部引用或不完整匹配都不能冒充本工具。
+        internal static ushort SelectSlot(byte[] order,ushort? next,ushort? current,byte[] expected,Func<ushort,byte[]> read) {
+            Require(order!=null && order.Length>=2 && order.Length%2==0 && order.Length<=512,"无法核对默认启动顺序。");
+            ushort? owned=null,free=null;
+            for(ushort slot=FirstSlot;slot<=LastSlot;slot++) {
+                byte[] actual=read(slot);
+                if(Ours(actual,expected)) {
+                    Require(!owned.HasValue,"发现多个相同的 40HX 启动项，无法确认唯一归属。");
+                    Require(slot!=BitConverter.ToUInt16(order,0),"40HX 已是默认启动项，无法按单次模式安排。请先核对 Windows Boot Manager。");
+                    owned=slot;
+                } else if(actual==null) {
+                    if(!free.HasValue && !Listed(order,slot) && next!=slot && current!=slot) free=slot;
+                } else {
+                    Require(!ReferencesImage(actual),"已有不同的启动项指向工具箱固件，无法确认归属。");
+                }
+            }
+            Require(owned.HasValue || free.HasValue,"40HX 备用启动编号均被占用，已保留现有启动项。");
+            return owned ?? free.Value;
+        }
+        internal static bool ReferencesImage(byte[] option) {
+            if(option==null) return false;
+            return Encoding.Unicode.GetString(option).IndexOf(ImagePath,StringComparison.OrdinalIgnoreCase)>=0 ||
+                (option.Length>1 && Encoding.Unicode.GetString(option,1,option.Length-1).IndexOf(ImagePath,StringComparison.OrdinalIgnoreCase)>=0);
+        }
         internal const string Label="HX Studio - CMP 40HX (once)";
 
         internal static bool ValidImage(byte[] data)
         {
-            return Matches(data,434176,Digest);
+            return Matches(data,431104,Digest);
         }
         internal static bool Matches(byte[] data,int length,string digest)
         {
@@ -71,6 +105,8 @@ namespace CMP90HXToolbox
 
         // EFI 变量和磁盘操作分离，模拟测试不需要管理员权限。
         internal interface Target {
+            ushort Slot {get;}
+            bool Registered {get;}
             byte[] Entry();
             ushort? Next();
             void AddEntry();
@@ -96,6 +132,7 @@ namespace CMP90HXToolbox
             Require(t.Next()==null,"已有下次启动安排，不能覆盖。");
             byte[] existing=t.Entry();
             Require(existing==null || Ours(existing,expected),"固件编号有冲突，不能覆盖。");
+            Require(!t.Registered || Ours(existing,expected),"不能使用已登记的空编号。");
             bool hadFile=t.HasImage(),adding=false,scheduling=false,madeFile=false;
             try {
                 if(!hadFile) { t.CreateImage(); madeFile=true; }
@@ -111,15 +148,15 @@ namespace CMP90HXToolbox
                 Require(t.Next()==null,"下次启动项已变化。");
                 scheduling=true;
                 t.Schedule();
-                Require(t.Next()==Slot && Ours(t.Entry(),expected) && t.HasImage(),"下次启动未通过回读。");
+                Require(t.Next()==t.Slot && Ours(t.Entry(),expected) && t.HasImage(),"下次启动未通过回读。");
                 t.CheckOrder();
             } catch(Exception error) {
                 try {
-                    if(scheduling && t.Next()==Slot) {
+                    if(scheduling && t.Next()==t.Slot) {
                         Require(Ours(t.Entry(),expected),"引导项已变化。");
                         t.Cancel();
                     }
-                    Require(t.Next()!=Slot,"下次启动仍有安排。");
+                    Require(t.Next()!=t.Slot,"下次启动仍有安排。");
                     t.CheckOrder();
                     if(adding && t.Entry()!=null) {
                         Require(Ours(t.Entry(),expected),"检测到其他启动项。");
@@ -138,19 +175,20 @@ namespace CMP90HXToolbox
             t.CheckOrder();
             var entry=t.Entry();
             Require(entry==null || Ours(entry,expected),"编号已被其他启动项使用，未清理。");
-            if(t.Next()==Slot) {
+            if(t.Next()==t.Slot) {
                 Require(Ours(entry,expected),"无法确认下次启动项的归属，未修改。");
                 t.Cancel();
-                Require(t.Next()!=Slot,"撤销下次启动失败。");
+                Require(t.Next()!=t.Slot,"撤销下次启动失败。");
             }
-            if(entry!=null) {
+            if(t.Registered) Require(Ours(entry,expected),"登记的启动项已发生变化。");
+            if(entry!=null && !t.Registered) {
                 t.CheckOrder();
-                Require(t.Next()!=Slot && Ours(t.Entry(),expected),"启动项已变化，停止清理。");
+                Require(t.Next()!=t.Slot && Ours(t.Entry(),expected),"启动项已变化，停止清理。");
                 t.DropEntry();
                 Require(t.Entry()==null,"无法移除本工具的 40HX 启动项。");
             }
             t.CheckOrder();
-            Require(t.Next()!=Slot && t.Entry()==null,"引导状态已变化，保留固件。");
+            Require(t.Next()!=t.Slot && (t.Registered ? Ours(t.Entry(),expected) : t.Entry()==null),"引导状态已变化，保留固件。");
             if(t.HasImage()) t.DeleteImage();
             Require(!t.HasImage(),"40HX 文件没有完全移除。");
         }
@@ -172,7 +210,9 @@ namespace CMP90HXToolbox
         internal static string CheckVbios(string version)
         {
             if(String.IsNullOrWhiteSpace(version)) return "无法读取 40HX 的 VBIOS 版本。";
-            if(version=="90.06.67.00.06") return "该批次存在写保护兼容性风险，已停止。";
+            // 上游 v3.1.0 实测包括 90.06.67.00.06，版本字符串不能证明存在写保护。
+            if(!System.Text.RegularExpressions.Regex.IsMatch(version,@"\A[0-9A-Fa-f]{2}(\.[0-9A-Fa-f]{2}){4}\z"))
+                return "40HX 的 VBIOS 版本格式异常，请检查 NVIDIA 驱动。";
             return "";
         }
     }

@@ -7,21 +7,21 @@ using System.Web.Script.Serialization;
 
 namespace CMP90HXToolbox
 {
-    // v3.0.0 上游工具只开放固定的瞬时链路请求和 JSON 诊断。
+    // v3.1.0 上游工具只开放固定的瞬时链路请求和 JSON 诊断。
     // 不接收任意路径或命令行，不运行默认安装流程。
     internal static class FortyTools
     {
-        const string CheckHash="22CA6B7D6F763CFC724ABB9D7D569E46E746A80B4A6301C69BB6E809DC1A21CF";
-        const string GenHash="C5D9EEF163B22F1255C23FCEB548D66DFA25B1EE2F00EA4E27DBF20652C02BB1";
+        const string CheckHash="E8D287FA82891DF89AD0A07F5C0137A4B7B23FDD9B8DDF2733E416C794CDBAD9";
+        const string GenHash="7C1D00E0A4A3AC7A549AEAC75EA3316FD245DE26C4E514A93B2BEE032453960C";
         static string FileName(bool train) { return train ? "40HXInstaller.exe" : "40HXCheck.exe"; }
         internal static bool Valid(bool train,byte[] bytes) {
-            return FortyBoot.Matches(bytes,train?7598592:4106240,train?GenHash:CheckHash);
+            return FortyBoot.Matches(bytes,train?7595520:4106240,train?GenHash:CheckHash);
         }
         internal static byte[] Resource(bool train) {
             if(StudioInfo.Preview) throw new InvalidOperationException("预览版不包含 40HX Windows 工具。");
             using(var input=typeof(FortyTools).Assembly.GetManifestResourceStream("cmp40hx/"+FileName(train)))
             using(var output=new MemoryStream()) {
-                if(input==null) throw new FileNotFoundException("缺少 v3.0.0 组件。");
+                if(input==null) throw new FileNotFoundException("缺少 v3.1.0 组件。");
                 input.CopyTo(output);
                 var bytes=output.ToArray();
                 if(!Valid(train,bytes)) throw new InvalidDataException("40HX 组件摘要不匹配。");

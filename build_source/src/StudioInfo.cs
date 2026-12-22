@@ -53,7 +53,7 @@ namespace CMP90HXToolbox
                 using(var reader=new StreamReader(assembly.GetManifestResourceStream("firmware.json"))) {
                     var entries=new JavaScriptSerializer().Deserialize<FirmwareEntry[]>(reader.ReadToEnd());
                     var item=Array.Find(entries,e=>e.card=="40HX" && e.usage=="boot-once" && e.file=="cmp40hx/40HXUNLK.EFI");
-                    if (item==null || item.version!="3.0.0" || item.sha256!=FortyBoot.Digest) return null;
+                    if (item==null || item.version!="3.1.0" || item.sha256!=FortyBoot.Digest) return null;
                     using (var source=assembly.GetManifestResourceStream(item.file))
                     using (var license=assembly.GetManifestResourceStream("cmp40hx/LICENSE.txt"))
                     using (var sha=System.Security.Cryptography.SHA256.Create()) {
@@ -97,7 +97,7 @@ namespace CMP90HXToolbox
                 return output.ToArray();
             }
         }
-        public const string Upstream40="https://github.com/Cyridd/cmpunlocker/releases/tag/v3.0.0";
+        public const string Upstream40="https://github.com/Cyridd/cmpunlocker/releases/tag/v3.1.0";
         public const string Github = "https://github.com/1922708082/90HX-Studio";
         public const string Gitee = "https://gitee.com/muya0/90HX-Studio";
         public const string Gitcode = "https://gitcode.com/m0_60328862/90HX-Studio";

@@ -14,7 +14,10 @@ namespace CMP90HXToolbox
     internal sealed class FortyWindows : FortyBoot.Target
     {
         const string Uefi="{8BE4DF61-93CA-11D2-AA0D-00E098032B8C}";
-        const string EntryName="Boot4A40";
+        public ushort Slot { get; private set; }
+        public bool Registered { get; private set; }
+        string EntryName { get { return "Boot"+Slot.ToString("X4"); } }
+        static byte[] ReadOption(ushort id) { return Read("Boot"+id.ToString("X4")); }
         readonly byte[] disk,entry,order;
         string drive;
         bool removing;
@@ -24,6 +27,9 @@ namespace CMP90HXToolbox
             public string deviceKey {get;set;}
             public string version {get;set;}
             public bool pending {get;set;}
+            public bool registered {get;set;}
+            public string bootKey {get;set;}
+            public string bootName {get;set;}
             public bool knownEntry {get;set;}
             public bool canRemove {get;set;}
             public bool canInstall {get;set;}
@@ -95,25 +101,27 @@ namespace CMP90HXToolbox
         }
         public void AddEntry()
         {
-            Check(Entry()==null && Next()==null,"启动项已变化。");
+            CheckOrder();
+            Check(!Registered && Entry()==null && Next()==null && Number("BootCurrent")!=Slot,"启动项已变化。");
             if(!SetFirmwareEnvironmentVariable(EntryName,Uefi,entry,(uint)entry.Length))
                 throw new Win32Exception(Marshal.GetLastWin32Error(),"固件拒绝新增 40HX 单次启动项。");
         }
         public void Schedule()
         {
             Check(Next()==null && FortyBoot.Ours(Entry(),entry),"下次启动项已变化。");
-            if(!SetFirmwareEnvironmentVariable("BootNext",Uefi,BitConverter.GetBytes(FortyBoot.Slot),2))
+            if(!SetFirmwareEnvironmentVariable("BootNext",Uefi,BitConverter.GetBytes(Slot),2))
                 throw new Win32Exception(Marshal.GetLastWin32Error(),"主板未接受下次启动请求。");
         }
         public void Cancel()
         {
-            Check(Next()==FortyBoot.Slot && FortyBoot.Ours(Entry(),entry),"下次启动已不属于 40HX。");
+            Check(Next()==Slot && FortyBoot.Ours(Entry(),entry),"下次启动已不属于 40HX。");
             if(!SetFirmwareEnvironmentVariable("BootNext",Uefi,null,0))
                 throw new Win32Exception(Marshal.GetLastWin32Error(),"无法取消 40HX 下次启动。");
         }
         public void DropEntry()
         {
-            Check(Next()!=FortyBoot.Slot && FortyBoot.Ours(Entry(),entry),"40HX 启动项已变化。");
+            CheckOrder();
+            Check(!Registered && Next()!=Slot && FortyBoot.Ours(Entry(),entry),"40HX 启动项已变化。");
             if(!SetFirmwareEnvironmentVariable(EntryName,Uefi,null,0))
                 throw new Win32Exception(Marshal.GetLastWin32Error(),"无法移除 40HX 单次启动项。");
         }
@@ -122,13 +130,26 @@ namespace CMP90HXToolbox
         {
             order=Read("BootOrder");
             Check(order!=null && order.Length>=2 && order.Length%2==0 && order.Length<=512,"无法核对默认启动顺序。");
-            for(int i=0;i<order.Length;i+=2)
-                Check(BitConverter.ToUInt16(order,i)!=FortyBoot.Slot,"单次引导编号已列入默认启动顺序，已停止。");
-            disk=FortyBoot.WindowsDisk(Read("Boot"+BitConverter.ToUInt16(order,0).ToString("X4")));
+            ushort first=BitConverter.ToUInt16(order,0);
+            var manager=ReadOption(first);
+            Check(!FortyBoot.ReferencesImage(manager),"40HX 已是默认启动项，请先核对 Windows Boot Manager。");
+            disk=FortyBoot.WindowsDisk(manager);
             entry=FortyBoot.Option(disk);
+            Slot=FortyBoot.SelectSlot(order,Next(),Number("BootCurrent"),entry,ReadOption);
+            Registered=FortyBoot.Listed(order,Slot);
+            for(int i=2;i<order.Length;i+=2) {
+                ushort id=BitConverter.ToUInt16(order,i);
+                if(id!=Slot) Check(!FortyBoot.ReferencesImage(ReadOption(id)),"发现其他启动项引用本工具固件，未更改。");
+            }
             var current=Entry();
-            Check(current==null || FortyBoot.Ours(current,entry),"该固件编号已有其他用途。");
-            Check(Next()!=FortyBoot.Slot || current!=null,"已有无法确认归属的启动安排。");
+            Check(FortyBoot.Ours(current,entry) || (!Registered && current==null && Next()!=Slot),"40HX 启动项已变化，请重新查询。");
+        }
+        // 只比较预检时的快照，网页不能指定写入的编号或路径。
+        string BootKey() {
+            var actual=Entry();
+            Check(actual==null || FortyBoot.Ours(actual,entry),"40HX 启动项已变化，请重新检测。");
+            return Devices.Fingerprint(EntryName,Convert.ToBase64String(entry),
+                Convert.ToBase64String(order)+"|"+(actual!=null)+"|"+Next());
         }
         static void CheckEncryption()
         {
@@ -163,9 +184,14 @@ namespace CMP90HXToolbox
             Check(secure!=null && secure.Length==1 && secure[0]==0,"安全启动已开启或状态未知，不支持该未签名固件。");
             ushort? current=Number("BootCurrent");
             Check(current==BitConverter.ToUInt16(order,0) ||
-                  (current==FortyBoot.Slot && FortyBoot.Ours(Entry(),entry)),"本次启动与默认 Windows 引导不一致。");
+                  (current==Slot && FortyBoot.Ours(Entry(),entry)),"本次启动与默认 Windows 引导不一致。");
             for(int i=2;i<order.Length;i+=2) {
-                byte[] raw=Read("Boot"+BitConverter.ToUInt16(order,i).ToString("X4"));
+                ushort id=BitConverter.ToUInt16(order,i);
+                byte[] raw=ReadOption(id);
+                if(id==Slot) {
+                    Check(Registered && FortyBoot.Ours(raw,entry),"登记的 40HX 启动项已变化，请重新查询。");
+                    continue;
+                }
                 if(raw==null) continue;
                 string other=System.Text.Encoding.Unicode.GetString(raw).ToUpperInvariant();
                 Check(!other.Contains("40HX") && !other.Contains("90HX") && !other.Contains("NVPERMISSIVE") &&
@@ -199,15 +225,19 @@ namespace CMP90HXToolbox
             try {
                 Firmware(delegate {
                     var t=new FortyWindows();
-                    r.knownEntry=t.Entry()!=null;
-                    r.pending=t.Next()==FortyBoot.Slot;
-                    r.canTrain=!r.pending && issue=="";
+                    r.registered=t.Registered;
+                    r.bootName=t.EntryName;
+                    r.bootKey=t.BootKey();
+                    r.knownEntry=FortyBoot.Ours(t.Entry(),t.entry);
+                    r.pending=t.Next()==t.Slot;
+                    r.canTrain=t.Next()==null && issue=="";
                     r.canRemove=r.knownEntry || (r.deviceKey!=null && !r.pending);
                     if(r.pending) r.reason="已安排下次启动。请保存工作并完整关机再开机，实际效果需另行验证。";
                     else if(issue=="") {
                         t.CheckInstall();
                         r.canInstall=true;
-                        r.reason="仅下次启动执行。请先备份并确认主板已启用 Above 4G Decoding。";
+                        r.reason=(t.Registered ? "已核对并复用 "+t.EntryName+"，保留主板启动列表。" :
+                            "单次启动将使用 "+t.EntryName+"。")+"请先备份并确认已启用 Above 4G Decoding。";
                     }
                     return true;
                 });
@@ -221,14 +251,18 @@ namespace CMP90HXToolbox
         {
             Firmware(delegate {
                 var t=new FortyWindows();
-                Check(t.Next()!=FortyBoot.Slot,"请先完成或撤销 40HX 下次启动安排。");
+                Check(t.Next()==null,"请先完成或撤销已有的下次启动安排。");
                 return true;
             });
         }
         internal static void Guard90()
         {
             Firmware(delegate {
-                Check(Number("BootNext")!=FortyBoot.Slot,"请先撤销 40HX 下次启动安排。");
+                ushort? next=Number("BootNext");
+                if(FortyBoot.Candidate(next)) {
+                    var option=ReadOption(next.Value);
+                    Check(option!=null && !FortyBoot.ReferencesImage(option),"请先核对或撤销 40HX 下次启动安排。");
+                }
                 return true;
             });
         }
@@ -281,11 +315,12 @@ namespace CMP90HXToolbox
             if(!Exists(Path.GetDirectoryName(file))) return false;
             if(!Exists(file)) return false;
             long length=new FileInfo(file).Length;
-            if(length==585184 && FortyBoot.Matches(File.ReadAllBytes(file),585184,FortyBoot.LegacyDigest)) {
-                Check(removing,"检测到已部署的 v2.5.1，请先点「撤销与清理」，再安排 v3.0.0。");
+            if((length==585184 && FortyBoot.Matches(File.ReadAllBytes(file),585184,FortyBoot.LegacyDigest)) ||
+               (length==434176 && FortyBoot.Matches(File.ReadAllBytes(file),434176,FortyBoot.PreviousDigest))) {
+                Check(removing,"检测到已部署的 "+(length==434176?"v3.0.0":"v2.5.1")+"，请先点「撤销与清理」，再安排 v3.1.0。");
                 return true;
             }
-            Check(length==434176 && FortyBoot.ValidImage(File.ReadAllBytes(file)),
+            Check(length==431104 && FortyBoot.ValidImage(File.ReadAllBytes(file)),
                 "专属目录内已有不同文件，保留原件并停止操作。");
             return true;
         }
@@ -326,8 +361,10 @@ namespace CMP90HXToolbox
                 VerifyDrive();
                 if(remove) {
                     removing=true;
+                    HasImage(); // 清理前核对文件，避免先撤销引导再发现未知固件。
                     FortyBoot.Remove(this,entry);
-                    return "40HX 下次启动安排和本工具的 EFI 文件已清理。";
+                    return Registered ? "已清理单次安排和固件。主板列表中的 "+EntryName+" 已保留，未更改启动顺序。" :
+                        "40HX 下次启动安排和本工具的 EFI 文件已清理。";
                 }
                 Check(!Exists(drive+@"\EFI\40HX\40HXUNLK.EFI") && !Exists(drive+@"\EFI\Boot\bootx64.efi.40hx.bak")
                     && !Exists(drive+@"\EFI\Boot\bootx64.efi.90hx.bak"),"发现其他版本的显卡引导文件，未覆盖。");
@@ -338,14 +375,14 @@ namespace CMP90HXToolbox
                 Check(issue=="" && r.deviceKey==deviceKey,"显卡已变化或状态异常，请重新检测。");
                 CheckInstall();
                 FortyBoot.Install(this,entry);
-                return "已安排 v3.0.0 单次启动。请完整关机再开机，再回到本页检查链路和算力。";
+                return "已安排 v3.1.0 单次启动。请完整关机再开机，再回到本页检查链路和算力。";
             } finally {
                 if(!MountCommand(letter,false))
                     throw new IOException("临时挂载 "+letter+" 未解除，请先复查引导状态，勿重复写入。");
                 drive=null;
             }
         }
-        internal static string Change(bool remove,string deviceKey)
+        internal static string Change(bool remove,string deviceKey,string bootKey)
         {
             if(!remove) {
                 var r=new Report();
@@ -355,6 +392,7 @@ namespace CMP90HXToolbox
             }
             return Firmware(delegate {
                 var t=new FortyWindows();
+                Check(t.BootKey()==bootKey,"启动项或启动顺序已变化，请重新检测并确认。");
                 if(!remove) t.CheckInstall();
                 return t.ChangeMounted(remove,deviceKey);
             });

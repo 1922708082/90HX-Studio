@@ -14,7 +14,7 @@ def run(p):
     page.set_default_timeout(3000)
     page.add_init_script("""window.sent=[]; window.chrome=window.chrome||{};window.chrome.webview={
     addEventListener(k,fn){window.deliver=x=>fn({data:x});},
-    postMessage(m){window.sent.push(m);const reply=()=>window.deliver({kind:'res',id:m.id,action:m.action,payload:{ok:true,data:m.action==='unlock.query40'?(window.report40 || {result:'未发现 CMP 40HX',reason:'未发现 CMP 40HX',version:'3.0.0'}):
+    postMessage(m){window.sent.push(m);const reply=()=>window.deliver({kind:'res',id:m.id,action:m.action,payload:{ok:true,data:m.action==='unlock.query40'?(window.report40 || {result:'未发现 CMP 40HX',reason:'未发现 CMP 40HX',version:'3.1.0'}):
        m.action==='unlock.gen3'?{deviceKey:m.payload.deviceKey,accepted:true,link:{gen:3,width:8,maxGen:3,maxWidth:16,barMiB:256}}:
        m.action==='unlock.bench40'?{deviceKey:m.payload.deviceKey,diagnostic:window.diag40}:{}}});
        if (window.hold40 && m.action==='unlock.query40') window.finish40=reply;
@@ -111,13 +111,13 @@ def run(p):
         page.wait_for_selector('#preflight40[open]')
         assert '未发现 CMP 40HX' in check('#reason40').inner_text()
         capture('forty-blocked')
-        page.evaluate("window.report40={version:'3.0.0',canInstall:false,reason:'系统盘已加密',deviceKey:'A'.repeat(64)}")
+        page.evaluate("window.report40={version:'3.1.0',canInstall:false,reason:'系统盘已加密',deviceKey:'A'.repeat(64)}")
         page.click('[data-action="forty.retry"]')
         page.wait_for_function("document.querySelector('#preflight40').open && document.querySelector('#reason40').textContent.includes('已加密')")
         page.click('[data-action="forty.close"]')
         assert not page.evaluate("sent.some(m=>m.action==='unlock.install40')")
         # 90HX 状态尚未就绪，异步返回时不可合盖。相同查询只发一次。
-        page.evaluate("window.hold40=true;window.report40={version:'3.0.0',canInstall:true,deviceKey:'A'.repeat(64),result:'CMP 40HX'}")
+        page.evaluate("window.hold40=true;window.report40={version:'3.1.0',canInstall:true,bootKey:'B'.repeat(64),bootName:'Boot4A41',deviceKey:'A'.repeat(64),result:'CMP 40HX'}")
         page.click('.seg-btn[data-card="40HX"]')
         page.click('#safetyCover')
         before=page.evaluate("sent.length")
@@ -125,7 +125,7 @@ def run(p):
         assert page.evaluate("sent.length")==before
         page.evaluate("finish40()")
         page.wait_for_selector('#actionModal.open')
-        assert 'v3.0.0' in check('#modalWhatChanges').inner_text()
+        assert 'v3.1.0' in check('#modalWhatChanges').inner_text()
         page.keyboard.press('Escape')
         page.click('#unlockToolRow [data-op=check]')
         page.click('#safetyCover')
@@ -136,12 +136,12 @@ def run(p):
         assert not page.evaluate("sent.some(m=>m.action==='unlock.install40')")
         page.click('.seg-btn[data-card="40HX"]')
         page.wait_for_function("document.querySelector('#status40').textContent==='可安排'")
-        evt('unlock.state',{'firmware90':True,'export40Version':'3.0.0','has90':True,'mode':'None','isUefi':True,'secureBoot':False,'channels':[{'id':'A','available':True,'label':'UEFI 直启'}]})
+        evt('unlock.state',{'firmware90':True,'export40Version':'3.1.0','has90':True,'mode':'None','isUefi':True,'secureBoot':False,'channels':[{'id':'A','available':True,'label':'UEFI 直启'}]})
         assert check('#btnUnlockInstall').inner_text().strip()=='40HX 一键解锁'
         assert check('#btnUnlockInstall').is_disabled()
         page.click('#export40')
         page.wait_for_function("sent.some(m=>m.action==='unlock.export40') && document.getElementById('btnUnlockInstall').disabled")
-        fixture=dict(canInstall=True,canTrain=True,link=dict(gen=1,width=16,maxGen=3,maxWidth=16,barMiB=256),deviceKey='A'*64,canRemove=False,result='CMP 40HX · 0000:02:00.0 · 驱动正常 · VBIOS 90.06.67.00.04',reason='仅下次启动执行。请先备份并确认主板已启用 Above 4G Decoding。')
+        fixture=dict(bootKey='C'*64,registered=True,bootName='Boot4A40',canInstall=True,canTrain=True,link=dict(gen=1,width=16,maxGen=3,maxWidth=16,barMiB=256),deviceKey='A'*64,canRemove=False,result='CMP 40HX · 0000:02:00.0 · 驱动正常 · VBIOS 90.06.67.00.06',reason='仅下次启动执行。请先备份并确认主板已启用 Above 4G Decoding。')
         page.evaluate('d=>window.report40=d',fixture)
         page.click('#unlockToolRow [data-op=check]')
         page.wait_for_function("document.getElementById('status40').textContent==='可安排'")
@@ -171,7 +171,9 @@ def run(p):
         assert not page.evaluate("sent.some(m=>m.action==='unlock.install40')")
         page.click('#safetyCover')
         page.click('#btnUnlockInstall')
-        assert 'v3.0.0' in check('#modalWhatChanges').inner_text()
+        assert 'v3.1.0' in check('#modalWhatChanges').inner_text()
+        assert '复用已核对的 Boot4A40' in check('#modalWhatChanges').inner_text()
+        assert '90.06.67.00.06' in check('#modalWhatChanges').inner_text()
         capture('forty-confirm')
         page.keyboard.press('Escape')
         assert check('#btnUnlockInstall').is_disabled()
@@ -181,13 +183,14 @@ def run(p):
         page.evaluate('d=>window.report40=d',dict(fixture,canInstall=False,canRemove=True,pending=True,reason='已安排下次启动。请完整关机再开机。'))
         page.click('#modalConfirmBtn')
         page.wait_for_function("document.getElementById('status40').textContent==='已安排下次启动'")
-        assert page.evaluate("sent.filter(m=>m.action==='unlock.install40' && m.payload.cardType==='40HX' && m.payload.deviceKey==='A'.repeat(64) && m.payload.intent==='next-boot').length===1")
+        assert page.evaluate("sent.filter(m=>m.action==='unlock.install40' && m.payload.cardType==='40HX' && m.payload.deviceKey==='A'.repeat(64) && m.payload.bootKey==='C'.repeat(64) && m.payload.intent==='next-boot').length===1")
         assert check('#btnUnlockInstall').is_disabled()
         assert not page.evaluate("sent.some(m=>m.action==='unlock.install')")
         capture('forty-pending')
         assert check('#gen40').is_disabled()
         page.click('#remove40')
         assert '清理' in check('#modalTitle').inner_text()
+        assert 'Boot4A40 会保留' in check('#modalWhatChanges').inner_text()
         page.evaluate('d=>window.report40=d',fixture)
         page.click('#modalConfirmBtn')
         page.wait_for_function("document.getElementById('status40').textContent==='可安排'")
@@ -208,7 +211,7 @@ def run(p):
         assert check('#btnUpdateApply').is_disabled()
         assert check('#cfgUpdateSource option').count()==4
         capture('update')
-        u=dict(samples['update.state'],latestVersion='7.2.2',hasUpdate=True,sha256='a'*64,checkedAt='12:00',origin='github',verified=True,signed=False)
+        u=dict(samples['update.state'],latestVersion='7.2.3',hasUpdate=True,sha256='a'*64,checkedAt='12:00',origin='github',verified=True,signed=False)
         evt('update.state',u)
         assert check('#btnUpdateApply').is_disabled()
         evt('update.state',dict(u,signed=True,verified=False))
@@ -223,7 +226,7 @@ def run(p):
         assert '安装并重启' in check('#btnUpdateApply').inner_text()
         evt('gpu.list',samples['gpu.list'])
         assert check('#btnUpdateApply').is_enabled()
-        evt('app.version',dict(version='7.2.1',preview=True))
+        evt('app.version',dict(version='7.2.2',preview=True))
         assert check('#btnUpdateApply').is_disabled() and not check('#releaseDot').is_visible()
         nav('unlock')
         page.click('.seg-btn[data-card="40HX"]')

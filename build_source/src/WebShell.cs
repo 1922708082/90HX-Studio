@@ -1009,7 +1009,7 @@ namespace CMP90HXToolbox
                     Task.Run(delegate {
                         try {
                             LogInfo(remove?"正在撤销本工具的 40HX 单次引导…":"正在核对 CMP 40HX 和单次启动环境…");
-                            string message=FortyWindows.Change(remove,key);
+                            string message=FortyWindows.Change(remove,key,Field(payload,"bootKey"));
                             LogInfo(message);
                             NativeCore.InvalidateBootRecord();
                             ReplyDataJson(rid,action,StudioInfo.Json(new {message=message}));

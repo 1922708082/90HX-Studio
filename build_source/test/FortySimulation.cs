@@ -17,12 +17,14 @@ namespace CMP90HXToolbox
     {
         sealed class Fake : FortyBoot.Target
         {
+            public ushort Slot {get;set;}
+            public bool Registered {get;set;}
             internal byte[] option,expected;
             internal ushort? next;
             internal bool image,bad,orderChanged;
             internal int writes;
             internal string fault;
-            internal Fake(byte[] data) { expected=data; }
+            internal Fake(byte[] data) { expected=data;Slot=FortyBoot.FirstSlot; }
             void Fault(string when) {
                 if(fault==when) { fault=null; throw new IOException(when); }
             }
@@ -32,7 +34,7 @@ namespace CMP90HXToolbox
             public bool HasImage() { if(bad) throw new IOException("bad"); return image; }
             public void AddEntry() { Fault("before-add"); writes++;option=expected;Fault("after-add"); }
             public void Schedule() {
-                Fault("before-next"); writes++;next=FortyBoot.Slot;
+                Fault("before-next"); writes++;next=Slot;
                 if(fault=="external-next") next=27;
                 if(fault=="external-order") orderChanged=true;
                 if(fault=="external-entry") option=new byte[]{9};
@@ -87,9 +89,43 @@ namespace CMP90HXToolbox
             var expected=FortyBoot.Option(disk);
             Assert(Encoding.Unicode.GetString(expected).Contains(FortyBoot.ImagePath),"fixed path");
             Assert(BitConverter.ToUInt32(expected,expected.Length-4)==0x0004ff7f,"no inherited options");
+            // 复现 Boot4A40 已在 BootOrder 的截图，覆盖本机旧项、外部占用、空引用三种情况。
+            var order=new byte[]{1,0,0x40,0x4a};
+            var snapshot=(byte[])order.Clone();
+            var entries=new Dictionary<ushort,byte[]>();
+            Func<ushort,byte[]> lookup=id=>entries.ContainsKey(id)?entries[id]:null;
+            Assert(FortyBoot.SelectSlot(order,null,1,expected,lookup)==0x4A41,"listed but absent");
+            entries[0x4A40]=origin;
+            Assert(FortyBoot.SelectSlot(order,null,1,expected,lookup)==0x4A41,"foreign registered");
+            Assert(FortyBoot.SelectSlot(order,0x4A41,0x4A42,expected,lookup)==0x4A43,"skip pending and current");
+            entries[0x4A42]=expected;
+            Assert(FortyBoot.SelectSlot(order,null,1,expected,lookup)==0x4A42,"prefer owned fallback");
+            entries[0x4A40]=expected;
+            Fails(delegate{FortyBoot.SelectSlot(order,null,1,expected,lookup);});
+            entries.Remove(0x4A42);
+            var chosenSlot=FortyBoot.SelectSlot(order,null,1,expected,lookup);
+            Assert(chosenSlot==0x4A40 && FortyBoot.Listed(order,chosenSlot),"owned non-default");
+            var registered=new Fake(expected){Slot=chosenSlot,Registered=true,option=expected,image=true};
+            FortyBoot.Install(registered,expected);
+            Assert(registered.next==chosenSlot && registered.writes==1,"reuse matching registered entry");
+            FortyBoot.Remove(registered,expected);
+            Assert(!registered.image && registered.option==expected && registered.next==null && order.SequenceEqual(snapshot),"keep registered reference");
+            Fails(delegate{FortyBoot.SelectSlot(new byte[]{0x40,0x4a,1,0},null,1,expected,lookup);});
+            Fails(delegate{FortyBoot.SelectSlot(new byte[]{1},null,1,expected,lookup);});
+            entries[0x4A40]=(byte[])expected.Clone();entries[0x4A40][0]^=1;
+            Fails(delegate{FortyBoot.SelectSlot(order,null,1,expected,lookup);});
+            Fails(delegate{FortyBoot.SelectSlot(order,null,1,expected,id=>origin);});
+            var alternate=new Fake(expected){Slot=0x4A41};
+            FortyBoot.Install(alternate,expected);
+            Assert(alternate.next==0x4A41,"schedule chosen slot");
+            FortyBoot.Remove(alternate,expected);
+            Assert(alternate.next==null && alternate.option==null,"undo chosen slot");
+            alternate=new Fake(expected){Slot=0x4A41,fault="after-next"};
+            Fails(delegate{FortyBoot.Install(alternate,expected);});
+            Assert(alternate.next==null && alternate.option==null && !alternate.image,"rollback chosen slot");
             var t=new Fake(expected);
             FortyBoot.Install(t,expected);
-            Assert(t.option==expected && t.image && t.next==FortyBoot.Slot,"one boot");
+            Assert(t.option==expected && t.image && t.next==FortyBoot.FirstSlot,"one boot");
             int before=t.writes;
             Fails(delegate { FortyBoot.Install(t,expected); });
             Assert(t.writes==before,"duplicate stopped");
@@ -127,7 +163,7 @@ namespace CMP90HXToolbox
                 if(f=="external-order") Assert(t.next==null,"cancel owned request despite order change");
             }
             foreach(string f in new[]{"cancel","drop","delete"}) {
-                t=new Fake(expected){next=FortyBoot.Slot,option=expected,image=true,fault=f};
+                t=new Fake(expected){next=FortyBoot.FirstSlot,option=expected,image=true,fault=f};
                 Fails(delegate { FortyBoot.Remove(t,expected); });
                 Assert(t.image,"file retained "+f);
                 FortyBoot.Remove(t,expected);
@@ -141,7 +177,7 @@ namespace CMP90HXToolbox
                 Assert(FortyBoot.DeviceIssue(list,out chosen)!="","reject missing or ambiguous");
             gpu.Supported=false;
             Assert(FortyBoot.DeviceIssue(new[]{gpu},out chosen)!="","reject unhealthy");
-            Assert(FortyBoot.CheckVbios(null)!="" && FortyBoot.CheckVbios("90.06.67.00.06")!="" &&
+            Assert(FortyBoot.CheckVbios(null)!="" && FortyBoot.CheckVbios("90.06.67.00.06")=="" && FortyBoot.CheckVbios("unknown")!="" &&
                 FortyBoot.CheckVbios("90.06.67.00.04")=="","VBIOS");
             Console.WriteLine("仅内存测试通过，共 "+passed+" 项断言。");
         }

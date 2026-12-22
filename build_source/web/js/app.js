@@ -951,7 +951,7 @@
           if (state.querying40) return '正在核对显卡和系统启动环境…';
           if (!state.forty) return query40Error || '请先查询设备状态。';
           if (!firmware40Version()) return '40HX 固件未通过完整性检查，请重新下载完整的正式版。';
-          if (state.forty.pending || !state.forty.canInstall || !state.forty.deviceKey)
+          if (state.forty.pending || !state.forty.canInstall || !state.forty.deviceKey || !state.forty.bootKey)
             return state.forty.reason || '设备或引导环境未通过核对。';
           return '';
         }
@@ -1125,12 +1125,12 @@
           renderMetrics40(report);
           modeTag.textContent = firmware40Version() && !state.preview ? 'EFI v' + firmware40Version() + ' · 已校验' : '仅检测';
           modeTag.className = 'tag accent';
-          document.getElementById('remove40').disabled = busy || state.preview || !report?.canRemove;
+          document.getElementById('remove40').disabled = busy || state.preview || !report?.canRemove || !report?.bootKey;
           document.getElementById('export40').disabled = busy || state.preview || !firmware40Version();
           document.querySelector('#unlockToolRow [data-op=check]').disabled = busy;
           const tag = document.getElementById('status40');
           tag.textContent=state.writing40?'正在处理':state.querying40?'检查中':report?.pending?'已安排下次启动':
-            report?.canInstall?'可安排':report?.knownEntry?'已留存引导项':report?'未就绪':'待检测';
+            report?.canInstall?'可安排':report?.registered?'主板已登记':report?.knownEntry?'已留存引导项':report?'未就绪':'待检测';
           tag.className = 'tag ' + (report?.pending?'accent':report?.canInstall?'success':'');
           envFlags.innerHTML = '<span class="tag">'+(u?.isUefi==null?'引导未知':u.isUefi?'UEFI':'传统引导')+'</span>' +
             '<span class="tag">'+(u?.secureBoot==null?'安全启动未知':u.secureBoot?'安全启动已开启':'安全启动已关闭')+'</span>';
@@ -2088,8 +2088,11 @@
           if (state.selectedUnlockCard!=='40HX' || state.preview || !report || state.writing40 || state.querying40) return;
           if (remove ? !report.canRemove : (!state.safetyCoverOpen || unavailableReason())) return;
           titleEl.textContent = remove ? '撤销并清理 40HX 单次引导' : '确认 40HX 单次解锁';
-          chgEl.textContent = remove ? '仅移除本工具安排的 40HX 启动项和摘要匹配的固件。' :
-            report.result + '。将 EFI v' + firmware40Version() + ' 写入系统分区，下次启动尝试算力与 PCIe Gen3 解锁。';
+          chgEl.textContent = remove ? (report.registered ?
+            '撤销本工具的单次安排并清理已核验的固件。主板列表中的 ' + report.bootName + ' 会保留，清理后此项无可用固件。' :
+            '仅移除本工具安排的 40HX 启动项和摘要匹配的固件。') :
+            report.result + '。将 EFI v' + firmware40Version() + ' 写入系统分区，' +
+            (report.registered ? '复用已核对的 ' : '使用 ') + report.bootName + '，下次启动尝试算力、PCIe Gen3 和光追解锁。';
           impEl.textContent = remove ? '不删除其他工具的文件或启动项。' :
             '未通过实卡验证，可能黑屏、驱动报错或无法启动。请先备份并准备系统恢复介质，确认已开启 Above 4G Decoding。';
           revEl.textContent = remove ? '如需再次使用，请重新查询状态。' :
@@ -2097,7 +2100,7 @@
           rebEl.textContent = remove ? '本次清理不会自动重启。' :
             '请完全关机再开机，本程序不会自动重启。仅安排一次，不保证算力或链路速度。';
           state.pendingConfirm = {action:confirmType,payload:{cardType:'40HX',intent:remove?'remove-owned':'next-boot',
-              deviceKey:remove?'':report.deviceKey},triggerBtn:triggerEl};
+              bootKey:report.bootKey,deviceKey:remove?'':report.deviceKey},triggerBtn:triggerEl};
         } else if (confirmType === 'unlock.install') {
           if (unavailableReason()) return showToast(unavailableReason(),'warn');
           if (!state.safetyCoverOpen) {
@@ -2528,6 +2531,7 @@
               }
               if(pc.action==='unlock.install40' || pc.action==='unlock.remove40') {
                 const valid=state.selectedUnlockCard==='40HX' && !state.preview && !state.querying40 && !state.writing40 &&
+                  !!pc.payload.bootKey && pc.payload.bootKey===state.forty?.bootKey &&
                   (pc.action==='unlock.install40' ? state.safetyCoverOpen && !unavailableReason() &&
                    pc.payload.deviceKey===state.forty?.deviceKey : state.forty?.canRemove);
                 closeDangerModal('execute');

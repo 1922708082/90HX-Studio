@@ -58,7 +58,7 @@ class ReadOnly
                 using(var sha=System.Security.Cryptography.SHA256.Create())
                 using(var sums=new StreamReader(zip.GetEntry("SHA256SUMS.txt").Open())) {
                     var hash=BitConverter.ToString(sha.ComputeHash(file)).Replace("-","").ToLowerInvariant();
-                    Check(hash=="ae14253106c704a6f467ed147aafd52da20021b42defdab4f10704c90362f055" && sums.ReadLine()==hash+"  40HXUNLK.EFI","40HX digest");
+                    Check(hash=="d38effee0a36e674778c3251f19492b3dfcb5d08e06911fe421bb06a6620e8f0" && sums.ReadLine()==hash+"  40HXUNLK.EFI","40HX digest");
                 }
             }
             foreach(bool train in new[]{true,false}) {
@@ -68,10 +68,10 @@ class ReadOnly
                 Check(!(bool)Call("FortyTools","Valid",train,binary),"v3 helper tamper");
             }
             var bytes=(byte[])Call("StudioInfo","Firmware40");
-            Check(bytes.Length==434176 && (bool)Call("FortyBoot","ValidImage",bytes),"pinned EFI");
+            Check(bytes.Length==431104 && (bool)Call("FortyBoot","ValidImage",bytes),"pinned EFI");
             bytes[123]^=8;
             Check(!(bool)Call("FortyBoot","ValidImage",bytes),"reject tampered EFI");
-            Console.WriteLine("40HX v3.0.0 resource, export and tamper checks passed");
+            Console.WriteLine("40HX v3.1.0 resource, export and tamper checks passed");
         } else {
             bool denied=false;
             try {Call("StudioInfo","Create40Archive");}catch(TargetInvocationException e){denied=e.InnerException is InvalidDataException;}
